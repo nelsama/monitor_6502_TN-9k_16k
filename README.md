@@ -1,5 +1,5 @@
 
-# Monitor 6502 v2.6.4 + SD Card + XMODEM + SPI + I2C - Tang Nano 9K
+# Monitor 6502 v2.7.0 + SD Card + XMODEM + SPI + I2C - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI** e **I2C**.
 
@@ -31,9 +31,10 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 
 ## Monitor en Acción
 
-![Monitor 6502 con Putty](docs/images/monitor.png)
+![Monitor 6502 v2.7.0](docs/images/monitor.png)
 
-*Monitor 6502 conectado via UART y visualizado en Putty*
+*Monitor v2.7.0 arrancando: banner de versión, SD montada y prompt listo*
+*Puede verse en PuTTY (modo Raw) o en el emulador FPGA 6502.*
 
 ---
 
@@ -114,7 +115,7 @@ $0800 <- $FF
 >L 0800
 Modo carga en $0800 (terminar con '.')
 :A9 3F 8D 01 C0 60 .
-Cargados 0006 bytes
+Cargados 6 bytes ($0006)
 
 >M 0800 3
 0800  A9 3F     LDA #$3F
@@ -132,7 +133,7 @@ Retorno de $0800
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
 ```
---- Monitor 6502 v2.6.4 ---
+--- Monitor 6502 v2.7.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -146,23 +147,38 @@ Montando MicroFS...
 Listar, guardar y cargar archivos:
 ```
 >LS
-PROG.BIN      256
-TEST.DAT     1024
-2 archivos
+Archivos:
+  PACMAN.BIN  13955 bytes
+  TETRIS.BIN  13626 bytes
+Total: 2/16 archivos
 
->SAVE MIPROG.BIN 0800 100
-Guardando MIPROG.BIN...
-256 bytes guardados
+>SAVE MIPROG.BIN 0800 0100
+Guardando $0800-$08FF -> MIPROG.BIN
+..
+Guardado: 256 bytes ($0100)
 
->LOAD MIPROG.BIN
-Cargando MIPROG.BIN en $0800...
-256 bytes cargados
+>LOAD MIPROG.BIN 0800
+Cargando MIPROG.BIN (256 bytes, $0100) -> $0800
+..
+OK: 256 bytes ($0100) en $0800-$08FF
 
 >R
 Ejecutando en $0800...
 ```
 
 > **Nota**: `R` sin argumentos ejecuta en la última dirección usada (por `LOAD`), no en `$0800` fijo.
+
+#### Tamaños en hexadecimal
+
+`XRECV`, `LOAD`, `SAVE` y el modo carga (`L`) muestran el tamaño en decimal y en
+hexadecimal entre paréntesis. El valor hex es el que necesita `SAVE`:
+
+```
+>XRECV 0800
+OK: 14054 bytes ($36E6) en $0800-$3EE5
+
+>SAVE JUEGO.BIN 0800 36E6     <- se copia tal cual del mensaje anterior
+```
 
 ### Auto-boot desde BOOT.INI
 
@@ -177,7 +193,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.6.4 ---
+   --- Monitor 6502 v2.7.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -489,7 +505,10 @@ rom_mfs_close();
 
 ## Historial de Versiones
 
-### v2.6.4 (2026-10-21)
+### v2.7.0 (2026-11-03)
+- **Feature**: `XRECV`, `LOAD`, `SAVE` y el modo de carga muestran el tamaño
+  también en hexadecimal, para usarlo directamente en `SAVE nombre addr len`
+  sin convertirlo a mano.
 - **Feature**: Comando `QB` reinicia releyendo `BOOT.INI`. `Q` reinicia sin
   autoboot. El estado vive en el registro de hardware `$C004` bit 0, que
   sobrevive al reset de CPU (S1 y reset por software).

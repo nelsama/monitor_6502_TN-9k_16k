@@ -53,6 +53,8 @@ static void mon_print_space(void) {
     uart_putc(' ');
 }
 
+static void mon_print_dec(uint16_t val);
+
 static void mon_prompt(void) {
     mon_newline();
     uart_putc('>');
@@ -283,8 +285,10 @@ static void mon_load_mode(uint16_t addr) {
     
     mon_newline();
     uart_puts("Cargados ");
+    mon_print_dec(bytes_loaded);
+    uart_puts(" bytes ($");
     mon_print_hex16(bytes_loaded);
-    uart_puts(" bytes");
+    uart_putc(')');
     mon_newline();
     
     last_addr = addr;
@@ -703,9 +707,11 @@ static void mon_sd_save(const char *name, uint16_t addr, uint16_t len) {
     mfs_close();
     
     mon_newline();
-    uart_puts("OK: ");
+    uart_puts("Guardado: ");
     mon_print_dec(written);
-    uart_puts(" bytes");
+    uart_puts(" bytes ($");
+    mon_print_hex16(written);
+    uart_putc(')');
     mon_newline();
 }
 
@@ -743,7 +749,9 @@ void mon_sd_load(const char *name, uint16_t addr) {
     uart_puts(name);
     uart_puts(" (");
     mon_print_dec(size);
-    uart_puts(" bytes) -> $");
+    uart_puts(" bytes, $");
+    mon_print_hex16(size);
+    uart_puts(") -> $");
     mon_print_hex16(addr);
     mon_newline();
     
@@ -770,9 +778,11 @@ void mon_sd_load(const char *name, uint16_t addr) {
     mon_newline();
     uart_puts("OK: ");
     mon_print_dec(loaded);
-    uart_puts(" bytes en $");
+    uart_puts(" bytes ($");
+    mon_print_hex16(loaded);
+    uart_puts(") en $");
     mon_print_hex16(addr);
-    uart_puts("-$");
+    uart_puts(" -$");
     mon_print_hex16(addr + loaded - 1);
     mon_newline();
     
@@ -1161,9 +1171,11 @@ uint8_t monitor_process_cmd(char *cmd) {
             mon_newline();
             uart_puts("OK: ");
             mon_print_dec((unsigned int)bytes);
-            uart_puts(" bytes en $");
+            uart_puts(" bytes ($");
+            mon_print_hex16((unsigned int)bytes);
+            uart_puts(") en $");
             mon_print_hex16(addr);
-            uart_puts("-$");
+            uart_puts(" -$");
             mon_print_hex16(addr + (unsigned int)bytes - 1);
             mon_newline();
             last_addr = addr;

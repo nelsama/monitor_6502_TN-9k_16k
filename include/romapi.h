@@ -6,7 +6,7 @@
  * las librerias, ahorrando espacio en RAM.
  * 
  * JUMP TABLE: $BF00 - $BFED (44 funciones)
- * MAGIC:      $BF87 - "ROMAPI" (7 bytes, verificado en v2.6.4)
+ * MAGIC:      $BF87 - "ROMAPI" (7 bytes, verificado en v2.7.0)
  * 
  * 
  *   CONVENCIN DE LLAMADA (CC65):                         
