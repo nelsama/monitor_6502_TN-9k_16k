@@ -79,11 +79,6 @@
 .import pusha
 .importzp ptr1, ptr2, tmp1
 
-; Buffer temporal para mfs_list_wrap
-.export _mfs_list_tmp
-_mfs_list_tmp:
-    .res    16
-
 ; ===========================================================================
 ; SEGMENTO ROMAPI - Posición fija en $BF00
 ; ===========================================================================
@@ -346,31 +341,17 @@ mfs_read_wrap:
     ldx     $F3
     jmp     _mfs_read   ; len (2do param) en AX
 
-; mfs_list_wrap: llama a _mfs_list con buffer en BSS.
+; mfs_list_wrap: index en $F4, info ptr en $F5-$F6. Escribe los 15 bytes
+; directamente en el buffer del programa (antes pasaba por un buffer que
+; quedaba en ROM y devolvia basura).
 .segment "CODE"
 .import _mfs_list
 mfs_list_wrap:
     lda     $F4
-    jsr     pusha
-    lda     #<(_mfs_list_tmp)
-    ldx     #>(_mfs_list_tmp)
-    jsr     _mfs_list
-    pha
+    jsr     pusha       ; index (1er param) al stack
     lda     $F5
-    sta     ptr2
-    lda     $F6
-    sta     ptr2+1
-    lda     #<(_mfs_list_tmp)
-    sta     ptr1
-    lda     #>(_mfs_list_tmp)
-    sta     ptr1+1
-    ldy     #14
-:   lda     (ptr1),y
-    sta     (ptr2),y
-    dey
-    bpl     :-
-    pla
-    rts
+    ldx     $F6
+    jmp     _mfs_list   ; info ptr (2do param) en AX
 .segment "ROMAPI"
 
 ; mfs_write_wrap: buf en $F4-$F5 (stack), len en $F6-$F7 (AX)

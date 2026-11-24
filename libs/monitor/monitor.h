@@ -86,16 +86,6 @@ void mon_fill(uint16_t addr, uint16_t len, uint8_t value);
  * ============================================ */
 
 /**
- * Convertir cadena hex a uint16
- */
-uint16_t mon_hex_to_u16(const char *str);
-
-/**
- * Convertir cadena hex a uint8
- */
-uint8_t mon_hex_to_u8(const char *str);
-
-/**
  * Imprimir byte en hexadecimal
  */
 void mon_print_hex8(uint8_t val);

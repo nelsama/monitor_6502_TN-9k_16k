@@ -1,4 +1,4 @@
-# Monitor 6502 v2.7.0
+# Monitor 6502 v2.8.0
 
 Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang Nano 9K con soporte de SD Card.
 
@@ -27,6 +27,7 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 | `$0200-$07FF` | 1.5 KB | BSS (variables del monitor) |
 | `$0800-$3DFF` | ~14 KB | **RAM usuario** (para tus programas) |
 | `$3E00-$3FFF` | 512 bytes | Stack de CC65 |
+| `$4000-$7FFF` | 16 KB | **RAM usuario** (solo hardware de 32 KB) |
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
 | `$BF00-$BF83` | 132 bytes | ROM API (Jump Table) |
@@ -122,7 +123,7 @@ Ver la documentación completa en `include/romapi.h` o en el README principal de
 ## Notas Técnicas
 
 - **Buffer de entrada**: 64 caracteres máximo por línea
-- **RAM usable**: `$0800-$3DFF` (~14KB para tus programas)
+- **RAM usable**: `$0800-$3DFF` (~14KB para tus programas); con 32 KB de RAM, también `$4000-$7FFF`
 - **Retorno al monitor**: Tu código debe terminar con `RTS` ($60)
 - **SD Card**: Nombres hasta 12 caracteres (ej: `PROG.BIN`, `LAUNCHER.BIN`)
 - **Velocidad**: CPU 6502 @ 3.375 MHz

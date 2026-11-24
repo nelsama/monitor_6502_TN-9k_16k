@@ -1,0 +1,186 @@
+"""Genera la tabla de saltos de video de la ROM y la libreria puente.
+
+Uso: python scripts/gen_romvideo.py   (desde la raiz del proyecto)
+
+  src/vctable.s        tabla fija en $BE40 (63 entradas)
+  include/romapi.h     direcciones y macros rom_vc_* (entre las marcas VIDEO)
+  romvideo/src/*.s     puente: mismas funciones que videocore-6502-cc65
+
+El ORDEN de FUNCS fija las direcciones publicas: no reordenar ni borrar.
+Las funciones nuevas van siempre al final.
+"""
+import os
+import sys
+
+BASE = 0xBE40
+SLOTS = 63
+
+# (funcion, bytes que el llamante deja en la pila cc65; el ultimo parametro va en A/X)
+FUNCS = [
+    ("wait_ready", 0), ("wait_vblank", 0), ("wait_vblank_end", 0), ("status", 0),
+    ("wait_setup", 0), ("clear_vram", 0), ("text_init", 0), ("clear_attr", 0),
+    ("clear_bg_patterns", 0), ("clear_spr_patterns", 0), ("clear_oam", 0),
+    ("solid_hit", 0), ("set_font_color", 0), ("fill_tilemap", 0),
+    ("copy_tilemap", 0), ("copy_attr", 0), ("blit_screen", 0),
+    ("set_scroll_x", 0), ("set_scroll_y", 0), ("pal_ptr", 0),
+    ("set_bgcolor", 0), ("sprite_disable", 0),
+    ("cell", 1), ("set_raster", 1), ("pal_set", 1), ("pal_load_bg", 1),
+    ("pal_load_spr", 1), ("free_cell", 1), ("sprite_set", 1),
+    ("set_band2_scroll", 2), ("set_band3_scroll", 2), ("pal_set_bg", 2),
+    ("pal_set_spr", 2), ("put_cell", 2), ("put_char", 2), ("put_attr", 2),
+    ("put_str", 2), ("oam_put", 2), ("box_overlap", 2),
+    ("write", 3), ("load_bg_pattern", 3), ("load_spr_pattern", 3),
+    ("pal_load", 3), ("set_cell_attr", 3),
+    ("put_str_pal", 4), ("load_tiles", 4), ("sprite_move", 4),
+    ("box_contains", 4), ("sprite16_set", 5), ("box_from_sprite", 6),
+]
+
+# Firmas para romapi.h: (retorno, parametros). b = 8 bits, w = 16 bits, p = puntero
+SIGS = {
+    "status": ("b", ""), "solid_hit": ("b", ""),
+    "set_font_color": ("", "b:color"), "fill_tilemap": ("", "b:tile"),
+    "copy_tilemap": ("", "p:src"), "copy_attr": ("", "p:src"),
+    "blit_screen": ("", "p:src"), "set_scroll_x": ("", "w:x"),
+    "set_scroll_y": ("", "w:y"), "pal_ptr": ("", "b:entrada"),
+    "set_bgcolor": ("", "w:rgb444"), "sprite_disable": ("", "b:spr"),
+    "cell": ("w", "b:col b:row"), "set_raster": ("", "b:line0 b:line1"),
+    "pal_set": ("", "b:entrada w:rgb444"), "pal_load_bg": ("", "b:pal p:colores4"),
+    "pal_load_spr": ("", "b:pal p:colores4"), "free_cell": ("", "b:col b:row"),
+    "sprite_set": ("", "b:spr p:s"), "set_band2_scroll": ("", "w:x w:y"),
+    "set_band3_scroll": ("", "w:x w:y"), "pal_set_bg": ("", "b:pal b:color w:rgb444"),
+    "pal_set_spr": ("", "b:pal b:color w:rgb444"), "put_cell": ("", "b:col b:row b:tile"),
+    "put_char": ("", "b:col b:row b:c"), "put_attr": ("", "b:col b:row b:attr"),
+    "put_str": ("", "b:col b:row p:str"), "oam_put": ("", "b:spr b:field b:data"),
+    "box_overlap": ("b", "p:a p:b"), "write": ("", "b:area w:addr b:data"),
+    "load_bg_pattern": ("", "b:tile p:plan0 p:plan1"),
+    "load_spr_pattern": ("", "b:spr p:plan0 p:plan1"),
+    "pal_load": ("", "b:entrada p:colores b:count"),
+    "set_cell_attr": ("", "b:col b:row b:pal b:flags"),
+    "put_str_pal": ("", "b:col b:row p:str b:pal"),
+    "load_tiles": ("", "b:base b:count p:pat0 p:pat1"),
+    "sprite_move": ("", "b:spr w:x b:y b:flags"),
+    "box_contains": ("b", "p:box w:px w:py"),
+    "sprite16_set": ("", "b:first w:x b:y b:tile0 b:flags"),
+    "box_from_sprite": ("", "p:box w:x w:y b:size"),
+}
+CTYPE = {"b": "uint8_t", "w": "uint16_t", "p": "uint16_t", "": "void"}
+INI = "/* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */"
+FIN = "/* VIDEO-FIN */"
+
+
+def header():
+    h = INI + """
+/* ===========================================================================
+ * 4. VIDEO EN ROM (monitor v2.8.0 o posterior)
+ * ===========================================================================
+ * Las funciones de videocore-6502-cc65, con una tabla propia en $BE40.
+ * Comprobar rom_vc_present() antes de usarlas: en un monitor anterior las
+ * llamadas fallan.
+ *
+ * El ultimo parametro va en A (o A/X) y los demas en $F0.., empezando por el
+ * mas cercano al ultimo. Destruyen A, X, Y y los temporales del monitor
+ * ($16-$1F). No llamar a la ROM API dentro de los argumentos, ni a la vez
+ * desde el programa y una IRQ: comparten $F0-$F7.
+ *
+ * Alternativa: enlazar romvideo/output/vcrom.lib y usar video.h (vc_*).
+ * =========================================================================== */
+
+#define ROMAPI_VC_BASE          0x%04X    /* firma "VC" + version */
+
+/* 1 = la ROM incluye el video */
+#define rom_vc_present() \\
+    (*(const uint8_t*)0x%04X == 0x56 && *(const uint8_t*)0x%04X == 0x43 && \\
+     *(const uint8_t*)0x%04X != 0)
+
+/* Para rom_vc_sprite_set */
+typedef struct {
+    uint8_t  x_lo, y, tile, flags, coll;
+} rom_vc_sprite_t;
+
+/* Para rom_vc_box_* */
+typedef struct {
+    uint16_t x, y, w, h;
+} rom_vc_box_t;
+
+/* --- Direcciones --- */
+""" % (BASE, BASE, BASE + 1, BASE + 2)
+    for i, (n, k) in enumerate(FUNCS):
+        h += "#define ROMAPI_VC_%s0x%04X\n" % (n.upper().ljust(21), addr(i))
+    h += "\n/* --- Llamadas --- */\n"
+    for n, k in FUNCS:
+        ret, par = SIGS.get(n, ("", ""))
+        par = [x.split(":") for x in par.split()]
+        assert sum(1 if t == "b" else 2 for t, _ in par[:-1]) == k, n
+        h += "#define rom_vc_%s(%s) \\\n" % (n, ", ".join(x for _, x in par))
+        sets, z = [], 0xF0
+        for t, x in reversed(par[:-1]):
+            sets.append("*(volatile %s*)0x%02X = (%s)(%s), \\\n     "
+                        % (CTYPE[t], z, CTYPE[t], x))
+            z += 1 if t == "b" else 2
+        last = par[-1] if par else None
+        call = "((%s (*)(%s))ROMAPI_VC_%s)(%s)" % (
+            CTYPE[ret], CTYPE[last[0]] if last else "void", n.upper(),
+            "(%s)(%s)" % (CTYPE[last[0]], last[1]) if last else "")
+        h += "    (" + "".join(sets) + call + ")\n"
+    return h + FIN
+
+
+def update_romapi():
+    path = "include/romapi.h"
+    with open(path, encoding="utf-8", newline="") as f:
+        s = f.read().replace("\r\n", "\n")
+    if INI in s:
+        s = s[:s.index(INI)] + header() + s[s.index(FIN) + len(FIN):]
+    else:
+        end = s.rindex("#endif")
+        s = s[:end] + header() + "\n\n" + s[end:]
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(s.replace("\n", "\r\n"))
+
+
+def addr(i):
+    return BASE + 3 + 3 * i
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+def main():
+    if len(FUNCS) > SLOTS:
+        sys.exit("demasiadas funciones para la tabla")
+    aviso = "; GENERADO por scripts/gen_romvideo.py: no editar a mano\n"
+
+    t = aviso + "; Tabla de saltos de video, fija en $%04X (firma \"VC\" + version)\n" % BASE
+    t += '.segment "VCTAB"\n        .byte "VC", 1\n'
+    for i, (n, k) in enumerate(FUNCS):
+        t += "        .import _vc_%s\n        jmp _vc_%s%s; $%04X\n" % (
+            n, n, " " * (24 - len(n)), addr(i))
+    t += "; entradas reservadas: no hacen nada\n"
+    t += "        .repeat %d\n        jmp reserved\n        .endrepeat\n" % (SLOTS - len(FUNCS))
+    t += '.segment "CODE"\nreserved:\n        rts\n'
+    write("src/vctable.s", t)
+
+    update_romapi()
+
+    out = "romvideo/src"
+    os.makedirs(out, exist_ok=True)
+    t = aviso + "; Sin parametros en la pila: la llamada va directa a la ROM (0 bytes)\n"
+    for i, (n, k) in enumerate(FUNCS):
+        if k == 0:
+            t += "        .export _vc_%s%s:= $%04X\n" % (n, " " * (20 - len(n)), addr(i))
+    write(out + "/direct.s", t)
+    for i, (n, k) in enumerate(FUNCS):
+        if k:
+            write(out + "/%s.s" % n, aviso +
+                  "        .import vc_args\n        .export _vc_%s\n"
+                  '        .segment "CODE"\n_vc_%s:\n'
+                  "        ldy #%d\n        jsr vc_args\n        jmp $%04X\n"
+                  % (n, n, k - 1, addr(i)))
+    print("%d funciones, $%04X-$%04X, %d libres"
+          % (len(FUNCS), BASE, BASE + 2 + 3 * SLOTS, SLOTS - len(FUNCS)))
+
+
+if __name__ == "__main__":
+    main()

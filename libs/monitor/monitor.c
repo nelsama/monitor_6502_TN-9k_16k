@@ -91,28 +91,6 @@ static uint8_t is_hex_char(char c) {
            (c >= 'a' && c <= 'f');
 }
 
-uint8_t mon_hex_to_u8(const char *str) {
-    uint8_t result = 0;
-    uint8_t i;
-    
-    for (i = 0; i < 2 && str[i] != '\0'; i++) {
-        if (!is_hex_char(str[i])) break;
-        result = (result << 4) | hex_char_to_val(str[i]);
-    }
-    return result;
-}
-
-uint16_t mon_hex_to_u16(const char *str) {
-    uint16_t result = 0;
-    uint8_t i;
-    
-    for (i = 0; i < 4 && str[i] != '\0'; i++) {
-        if (!is_hex_char(str[i])) break;
-        result = (result << 4) | hex_char_to_val(str[i]);
-    }
-    return result;
-}
-
 /**
  * Parsear siguiente token hex de la cadena
  * Retorna puntero al siguiente espacio o fin de cadena
@@ -155,8 +133,7 @@ void mon_dump(uint16_t addr, uint16_t len) {
         
         /* Imprimir dirección */
         mon_print_hex16(row_addr);
-        uart_putc(':');
-        mon_print_space();
+        uart_puts(": ");
         
         /* Leer y mostrar bytes hex */
         for (j = 0; j < 16 && (i + j) < len; j++) {
@@ -167,9 +144,7 @@ void mon_dump(uint16_t addr, uint16_t len) {
         
         /* Padding si línea incompleta */
         while (j < 16) {
-            mon_print_space();
-            mon_print_space();
-            mon_print_space();
+            uart_puts("   ");
             j++;
         }
         
@@ -182,8 +157,7 @@ void mon_dump(uint16_t addr, uint16_t len) {
                 uart_putc('.');
             }
         }
-        uart_putc('|');
-        mon_newline();
+        uart_puts("|\r\n");
     }
     
     last_addr = addr + len;
@@ -205,17 +179,14 @@ void mon_execute(uint16_t addr) {
     
     uart_puts("Ejecutando en $");
     mon_print_hex16(addr);
-    uart_putc('.');
-    uart_putc('.');
-    uart_putc('.');
-    mon_newline();
+    uart_puts("...\r\n");
     
     /* Saltar a la dirección */
     code();
     
     /* Si retorna, mostrar mensaje */
-    mon_newline();
-    uart_puts("Retorno de $");
+    uart_puts("\r\n"
+              "Retorno de $");
     mon_print_hex16(addr);
     mon_newline();
 }
@@ -236,12 +207,8 @@ static void mon_load_mode(uint16_t addr) {
     
     uart_puts("Modo carga en $");
     mon_print_hex16(addr);
-    uart_putc(' ');
-    uart_putc('(');
-    uart_puts("terminar con '.'");
-    uart_putc(')');
-    mon_newline();
-    uart_putc(':');
+    uart_puts(" (terminar con '.')\r\n"
+              ":");
     
     byte_val = 0;
     
@@ -255,14 +222,14 @@ static void mon_load_mode(uint16_t addr) {
         
         /* Enter - nueva línea de entrada */
         if (c == '\r' || c == '\n') {
-            mon_newline();
-            uart_putc(':');
+            uart_puts("\r\n"
+                      ":");
             continue;
         }
         
         /* Espacio - separador */
         if (c == ' ') {
-            uart_putc(' ');
+            mon_print_space();
             continue;
         }
         
@@ -283,13 +250,12 @@ static void mon_load_mode(uint16_t addr) {
         }
     }
     
-    mon_newline();
-    uart_puts("Cargados ");
+    uart_puts("\r\n"
+              "Cargados ");
     mon_print_dec(bytes_loaded);
     uart_puts(" bytes ($");
     mon_print_hex16(bytes_loaded);
-    uart_putc(')');
-    mon_newline();
+    uart_puts(")\r\n");
     
     last_addr = addr;
 }
@@ -298,98 +264,93 @@ static void mon_load_mode(uint16_t addr) {
  * DESENSAMBLADOR BÁSICO
  * ============================================ */
 
-/* Tabla simplificada de mnemonics (solo instrucciones comunes) */
+/* Mnemonics: op_name lleva los nombres en el mismo orden que op_code,
+ * separados por un cero, y "???" al final para los opcodes desconocidos. */
+static const uint8_t op_code[] = {
+    0x00, 0x20, 0x40, 0x60, 0x4C, 0x6C, 0xA9, 0xA5,
+    0xAD, 0xA2, 0xA0, 0x85, 0x8D, 0x86, 0x84, 0xE8,
+    0xC8, 0xCA, 0x88, 0x18, 0x38, 0xD8, 0xF8, 0x58,
+    0x78, 0xEA, 0xAA, 0xA8, 0x8A, 0x98, 0x9A, 0xBA,
+    0x48, 0x68, 0x08, 0x28, 0x69, 0xE9, 0xC9, 0xE0,
+    0xC0, 0x29, 0x09, 0x49, 0xD0, 0xF0, 0x10, 0x30,
+    0x90, 0xB0, 0x50, 0x70
+};
+static const char op_name[] =
+    "BRK\0"
+    "JSR\0"
+    "RTI\0"
+    "RTS\0"
+    "JMP\0"
+    "JMP()\0"
+    "LDA#\0"
+    "LDAzp\0"
+    "LDAab\0"
+    "LDX#\0"
+    "LDY#\0"
+    "STAzp\0"
+    "STAab\0"
+    "STXzp\0"
+    "STYzp\0"
+    "INX\0"
+    "INY\0"
+    "DEX\0"
+    "DEY\0"
+    "CLC\0"
+    "SEC\0"
+    "CLD\0"
+    "SED\0"
+    "CLI\0"
+    "SEI\0"
+    "NOP\0"
+    "TAX\0"
+    "TAY\0"
+    "TXA\0"
+    "TYA\0"
+    "TXS\0"
+    "TSX\0"
+    "PHA\0"
+    "PLA\0"
+    "PHP\0"
+    "PLP\0"
+    "ADC#\0"
+    "SBC#\0"
+    "CMP#\0"
+    "CPX#\0"
+    "CPY#\0"
+    "AND#\0"
+    "ORA#\0"
+    "EOR#\0"
+    "BNE\0"
+    "BEQ\0"
+    "BPL\0"
+    "BMI\0"
+    "BCC\0"
+    "BCS\0"
+    "BVC\0"
+    "BVS\0"
+    "???";
 static const char* get_mnemonic(uint8_t opcode) {
-    static const char unknown[] = {'?', '?', '?', 0};
-    switch (opcode) {
-        case 0x00: return "BRK";
-        case 0x20: return "JSR";
-        case 0x40: return "RTI";
-        case 0x60: return "RTS";
-        case 0x4C: return "JMP";
-        case 0x6C: return "JMP()";
-        case 0xA9: return "LDA#";
-        case 0xA5: return "LDAzp";
-        case 0xAD: return "LDAab";
-        case 0xA2: return "LDX#";
-        case 0xA0: return "LDY#";
-        case 0x85: return "STAzp";
-        case 0x8D: return "STAab";
-        case 0x86: return "STXzp";
-        case 0x84: return "STYzp";
-        case 0xE8: return "INX";
-        case 0xC8: return "INY";
-        case 0xCA: return "DEX";
-        case 0x88: return "DEY";
-        case 0x18: return "CLC";
-        case 0x38: return "SEC";
-        case 0xD8: return "CLD";
-        case 0xF8: return "SED";
-        case 0x58: return "CLI";
-        case 0x78: return "SEI";
-        case 0xEA: return "NOP";
-        case 0xAA: return "TAX";
-        case 0xA8: return "TAY";
-        case 0x8A: return "TXA";
-        case 0x98: return "TYA";
-        case 0x9A: return "TXS";
-        case 0xBA: return "TSX";
-        case 0x48: return "PHA";
-        case 0x68: return "PLA";
-        case 0x08: return "PHP";
-        case 0x28: return "PLP";
-        case 0x69: return "ADC#";
-        case 0xE9: return "SBC#";
-        case 0xC9: return "CMP#";
-        case 0xE0: return "CPX#";
-        case 0xC0: return "CPY#";
-        case 0x29: return "AND#";
-        case 0x09: return "ORA#";
-        case 0x49: return "EOR#";
-        case 0xD0: return "BNE";
-        case 0xF0: return "BEQ";
-        case 0x10: return "BPL";
-        case 0x30: return "BMI";
-        case 0x90: return "BCC";
-        case 0xB0: return "BCS";
-        case 0x50: return "BVC";
-        case 0x70: return "BVS";
-        default:   return unknown;
+    const char *p = op_name;
+    uint8_t i;
+    for (i = 0; i < sizeof(op_code); ++i) {
+        if (op_code[i] == opcode) break;
+        while (*p++) ;
     }
+    return p;
 }
 
-/* Bytes por instrucción (simplificado) */
+/* Opcodes de 1 byte (simplificado) */
+static const uint8_t op_len1[] = {
+    0x00, 0x40, 0x60, 0xE8, 0xC8, 0xCA, 0x88, 0x18,
+    0x38, 0xD8, 0xF8, 0x58, 0x78, 0xEA, 0xAA, 0xA8,
+    0x8A, 0x98, 0x9A, 0xBA, 0x48, 0x68, 0x08, 0x28
+};
 static uint8_t get_instruction_len(uint8_t opcode) {
-    /* Implied/Accumulator - 1 byte */
-    if (opcode == 0x00 || opcode == 0x40 || opcode == 0x60 ||
-        opcode == 0xE8 || opcode == 0xC8 || opcode == 0xCA ||
-        opcode == 0x88 || opcode == 0x18 || opcode == 0x38 ||
-        opcode == 0xD8 || opcode == 0xF8 || opcode == 0x58 ||
-        opcode == 0x78 || opcode == 0xEA || opcode == 0xAA ||
-        opcode == 0xA8 || opcode == 0x8A || opcode == 0x98 ||
-        opcode == 0x9A || opcode == 0xBA || opcode == 0x48 ||
-        opcode == 0x68 || opcode == 0x08 || opcode == 0x28) {
-        return 1;
-    }
-    
-    /* Immediate, Zero Page, Relative - 2 bytes */
-    if ((opcode & 0x0F) == 0x09 || /* Immediate */
-        (opcode & 0x0F) == 0x05 || /* Zero Page */
-        (opcode & 0x0F) == 0x06 || /* Zero Page */
-        (opcode & 0x1F) == 0x10 || /* Branches */
-        opcode == 0xA2 || opcode == 0xA0 ||
-        opcode == 0xE0 || opcode == 0xC0) {
-        return 2;
-    }
-    
-    /* Absolute, Indirect - 3 bytes */
-    if (opcode == 0x20 || opcode == 0x4C || opcode == 0x6C ||
-        (opcode & 0x0F) == 0x0D || /* Absolute */
-        (opcode & 0x0F) == 0x0E) {
-        return 3;
-    }
-    
-    /* Por defecto asumir 2 bytes */
+    uint8_t i;
+    for (i = 0; i < sizeof(op_len1); ++i)
+        if (op_len1[i] == opcode) return 1;
+    i = opcode & 0x0F;
+    if (opcode == 0x20 || opcode == 0x4C || opcode == 0x6C || i == 0x0D || i == 0x0E) return 3;
     return 2;
 }
 
@@ -409,16 +370,14 @@ static void mon_disassemble(uint16_t addr, uint8_t lines) {
         
         /* Imprimir dirección */
         mon_print_hex16(addr);
-        mon_print_space();
-        mon_print_space();
+        uart_puts("  ");
         
         /* Imprimir bytes hex */
         for (j = 0; j < 3; j++) {
             if (j < len) {
                 mon_print_hex8(bytes[j]);
             } else {
-                mon_print_space();
-                mon_print_space();
+                uart_puts("  ");
             }
             mon_print_space();
         }
@@ -428,12 +387,10 @@ static void mon_disassemble(uint16_t addr, uint8_t lines) {
         
         /* Imprimir operando si hay */
         if (len == 2) {
-            mon_print_space();
-            uart_putc('$');
+            uart_puts(" $");
             mon_print_hex8(bytes[1]);
         } else if (len == 3) {
-            mon_print_space();
-            uart_putc('$');
+            uart_puts(" $");
             mon_print_hex8(bytes[2]);
             mon_print_hex8(bytes[1]);
         }
@@ -487,24 +444,14 @@ static void mon_print_dec(uint16_t val) {
  * Mostrar información del sistema (mapa de memoria)
  */
 static void mon_info(void) {
-    mon_newline();
-    uart_puts("=== MAPA MEMORIA ===");
-    mon_newline();
-    mon_newline();
-    
-    uart_puts("ZP:  $0002-$00FF");
-    mon_newline();
-    uart_puts("RAM: $0100-$3DFF");
-    mon_newline();
-    uart_puts("Stk: $3E00-$3FFF");
-    mon_newline();
-    uart_puts("ROM: $8000-$BFFF");
-    mon_newline();
-    uart_puts("I/O: $C000-$C0FF");
-    mon_newline();
-    mon_newline();
-    uart_puts("Progs: $0800-$3DFF");
-    mon_newline();
+    uart_puts("\r\n"
+              "=== MAPA MEMORIA ===\r\n\r\n"
+              "ZP:  $0002-$00FF\r\n"
+              "RAM: $0100-$3DFF,$4000-$7FFF\r\n"
+              "Stk: $3E00-$3FFF\r\n"
+              "ROM: $8000-$BFFF\r\n"
+              "I/O: $C000-$C0FF\r\n\r\n"
+              "Progs: $0800-$3DFF,$4000-$7FFF\r\n");
 }
 
 /**
@@ -534,14 +481,11 @@ static void mon_info(void) {
 static void mon_sd_init(void) {
     uint8_t r;
     
-    uart_puts("Inicializando SD Card...");
-    mon_newline();
+    uart_puts("Inicializando SD Card...\r\n");
     
     r = sd_init();
     if (r != SD_OK) {
-        mon_print_space();
-        mon_print_space();
-        uart_puts("Error SD: ");
+        uart_puts("  Error SD: ");
         mon_print_hex8(r);
         mon_newline();
         sd_initialized = 0;
@@ -550,31 +494,22 @@ static void mon_sd_init(void) {
     }
     
     sd_initialized = 1;
-    mon_print_space();
-    mon_print_space();
-    uart_puts("SD OK, tipo: ");
+    uart_puts("  SD OK, tipo: ");
     uart_putc(sd_get_type() == 2 ? 'H' : 'S');
-    uart_putc('D');
-    mon_newline();
+    uart_puts("D\r\n");
     
     /* Montar filesystem */
-    uart_puts("Montando MicroFS...");
-    mon_newline();
+    uart_puts("Montando MicroFS...\r\n");
     
     r = mfs_mount();
     if (r == MFS_ERR_NOFS) {
-        mon_print_space();
-        mon_print_space();
-        uart_puts("Sin FS. Formatear? (S/N): ");
+        uart_puts("  Sin FS. Formatear? (S/N): ");
         if (uart_getc() == 'S' || uart_getc() == 's') {
-            mon_newline();
-            mon_print_space();
-            mon_print_space();
-            uart_puts("Formateando...");
+            uart_puts("\r\n"
+                      "  Formateando...");
             r = mfs_format();
             if (r == MFS_OK) {
-                uart_puts("OK");
-                mon_newline();
+                uart_puts("OK\r\n");
                 r = mfs_mount();
             }
         } else {
@@ -585,13 +520,9 @@ static void mon_sd_init(void) {
     
     if (r == MFS_OK) {
         fs_mounted = 1;
-        mon_print_space();
-        mon_print_space();
-        uart_puts("FS montado OK");
+        uart_puts("  FS montado OK");
     } else {
-        mon_print_space();
-        mon_print_space();
-        uart_puts("Error FS: ");
+        uart_puts("  Error FS: ");
         mon_print_hex8(r);
     }
     mon_newline();
@@ -606,39 +537,30 @@ static void mon_sd_list(void) {
     uint8_t count = 0;
     
     if (!fs_mounted) {
-        uart_puts("SD no montada. Use SD primero");
-        mon_newline();
+        uart_puts("SD no montada. Use SD primero\r\n");
         return;
     }
     
-    uart_puts("Archivos:");
-    mon_newline();
+    uart_puts("Archivos:\r\n");
     
     for (i = 0; i < MFS_MAX_FILES; i++) {
         if (mfs_list(i, &info) == MFS_OK) {
-            mon_print_space();
-            mon_print_space();
+            uart_puts("  ");
             uart_puts(info.name);
-            mon_print_space();
-            mon_print_space();
+            uart_puts("  ");
             mon_print_dec(info.size);
-            uart_puts(" bytes");
-            mon_newline();
+            uart_puts(" bytes\r\n");
             count++;
         }
     }
     
     if (count == 0) {
-        mon_print_space();
-        mon_print_space();
-        uart_puts("(vacio)");
-        mon_newline();
+        uart_puts("  (vacio)\r\n");
     }
     
     uart_puts("Total: ");
     mon_print_dec(count);
-    uart_puts("/16 archivos");
-    mon_newline();
+    uart_puts("/16 archivos\r\n");
 }
 
 /**
@@ -653,14 +575,12 @@ static void mon_sd_save(const char *name, uint16_t addr, uint16_t len) {
     uint16_t i;
     
     if (!fs_mounted) {
-        uart_puts("SD no montada");
-        mon_newline();
+        uart_puts("SD no montada\r\n");
         return;
     }
     
     if (len == 0 || len > 0x8000) {
-        uart_puts("Len invalido (1-8000h)");
-        mon_newline();
+        uart_puts("Len invalido (1-8000h)\r\n");
         return;
     }
     
@@ -706,13 +626,12 @@ static void mon_sd_save(const char *name, uint16_t addr, uint16_t len) {
     
     mfs_close();
     
-    mon_newline();
-    uart_puts("Guardado: ");
+    uart_puts("\r\n"
+              "Guardado: ");
     mon_print_dec(written);
     uart_puts(" bytes ($");
     mon_print_hex16(written);
-    uart_putc(')');
-    mon_newline();
+    uart_puts(")\r\n");
 }
 
 /**
@@ -728,8 +647,7 @@ void mon_sd_load(const char *name, uint16_t addr) {
     uint16_t size;
     
     if (!fs_mounted) {
-        uart_puts("SD no montada");
-        mon_newline();
+        uart_puts("SD no montada\r\n");
         return;
     }
     
@@ -775,8 +693,8 @@ void mon_sd_load(const char *name, uint16_t addr) {
     
     mfs_close();
     
-    mon_newline();
-    uart_puts("OK: ");
+    uart_puts("\r\n"
+              "OK: ");
     mon_print_dec(loaded);
     uart_puts(" bytes ($");
     mon_print_hex16(loaded);
@@ -796,8 +714,7 @@ static void mon_sd_delete(const char *name) {
     uint8_t r;
     
     if (!fs_mounted) {
-        uart_puts("SD no montada");
-        mon_newline();
+        uart_puts("SD no montada\r\n");
         return;
     }
     
@@ -823,22 +740,19 @@ static void mon_sd_cat(const char *name) {
     uint8_t i;
     
     if (!fs_mounted) {
-        uart_puts("SD no montada");
-        mon_newline();
+        uart_puts("SD no montada\r\n");
         return;
     }
     
     r = mfs_open(name);
     if (r != MFS_OK) {
-        uart_puts("No encontrado");
-        mon_newline();
+        uart_puts("No encontrado\r\n");
         return;
     }
     
     uart_puts("=== ");
     uart_puts(name);
-    uart_puts(" ===");
-    mon_newline();
+    uart_puts(" ===\r\n");
     
     while (1) {
         n = mfs_read(buf, 16);
@@ -846,20 +760,17 @@ static void mon_sd_cat(const char *name) {
         
         /* Dirección */
         mon_print_hex16(total);
-        uart_putc(':');
-        mon_print_space();
+        uart_puts(": ");
         
         /* Hex */
         for (i = 0; i < n; i++) {
             mon_print_hex8(buf[i]);
-            uart_putc(' ');
+            mon_print_space();
         }
         
         /* Padding */
         for (; i < 16; i++) {
-            mon_print_space();
-            mon_print_space();
-            mon_print_space();
+            uart_puts("   ");
         }
         
         /* ASCII */
@@ -871,8 +782,7 @@ static void mon_sd_cat(const char *name) {
                 uart_putc('.');
             }
         }
-        uart_putc('|');
-        mon_newline();
+        uart_puts("|\r\n");
         
         total += n;
         
@@ -880,8 +790,7 @@ static void mon_sd_cat(const char *name) {
         if (total >= 256) {
             uart_puts("...(");
             mon_print_dec(total);
-            uart_puts(" bytes mostrados)");
-            mon_newline();
+            uart_puts(" bytes mostrados)\r\n");
             break;
         }
     }
@@ -914,33 +823,20 @@ static void mon_sd_cat(const char *name) {
 static uint8_t cmd_match(const char *cmd, const char *pattern);
 
 static void mon_help(void) {
-    mon_newline();
-    uart_puts("=== 6502 MONITOR " VERSION " ===");
-    mon_newline();
-    uart_puts("H cmd=ayuda");
-    mon_newline();
-    uart_puts("RD Leer");
-    mon_newline();
-    uart_puts("W addr val Escribir");
-    mon_newline();
-    uart_puts("D d len Dump hex");
-    mon_newline();
-    uart_puts("L addr Carga hex");
-    mon_newline();
-    uart_puts("R [addr] Run");
-    mon_newline();
-    uart_puts("F d l v Fill");
-    mon_newline();
-    uart_puts("M [n] Desensamblar");
-    mon_newline();
-    uart_puts("XRECV [dir] XMODEM");
-    mon_newline();
-    uart_puts("I Info mem");
-    mon_newline();
-    uart_puts("SD: LS SAVE LOAD DEL CAT SDFMT");
-    mon_newline();
-    uart_puts("Q Reset, QB Reset+boot");
-    mon_newline();
+    uart_puts("\r\n"
+              "=== 6502 MONITOR " VERSION " ===\r\n"
+              "H cmd=ayuda\r\n"
+              "RD Leer\r\n"
+              "W addr val Escribir\r\n"
+              "D d len Dump hex\r\n"
+              "L addr Carga hex\r\n"
+              "R [addr] Run\r\n"
+              "F d l v Fill\r\n"
+              "M [n] Desensamblar\r\n"
+              "XRECV [dir] XMODEM\r\n"
+              "I Info mem\r\n"
+              "SD: LS SAVE LOAD DEL CAT SDFMT\r\n"
+              "Q Reset, QB Reset+boot\r\n");
 }
 
 /* Ayuda detallada por comando (compacta para ahorrar ROM) */
@@ -949,54 +845,38 @@ static void mon_help_cmd(char cmd) {
     mon_newline();
     switch (cmd) {
         case 'R':
-            uart_puts("R [dir] Run");
-            mon_newline();
-            uart_puts("Dir default=$0800");
-            mon_newline();
-            uart_puts("Terminar con RTS");
-            mon_newline();
-            uart_puts("RD dir Leer byte");
-            mon_newline();
+            uart_puts("R [dir] Run\r\n"
+                      "Dir default=$0800\r\n"
+                      "Terminar con RTS\r\n"
+                      "RD dir Leer byte\r\n");
             break;
         case 'W':
-            uart_puts("W dir val Escribir");
-            mon_newline();
+            uart_puts("W dir val Escribir\r\n");
             break;
         case 'D':
-            uart_puts("D dir [n] Dump hex");
-            mon_newline();
-            uart_puts("n default=64");
-            mon_newline();
+            uart_puts("D dir [n] Dump hex\r\n"
+                      "n default=64\r\n");
             break;
         case 'L':
-            uart_puts("L dir Carga hex int");
-            mon_newline();
-            uart_puts("Escribe bytes, '.' fin");
-            mon_newline();
+            uart_puts("L dir Carga hex int\r\n"
+                      "Escribe bytes, '.' fin\r\n");
             break;
         case 'F':
-            uart_puts("F dir n val Fill");
-            mon_newline();
+            uart_puts("F dir n val Fill\r\n");
             break;
         case 'M':
-            uart_puts("M dir [n] Desensamblar");
-            mon_newline();
-            uart_puts("n=instrucciones (def 16)");
-            mon_newline();
+            uart_puts("M dir [n] Desensamblar\r\n"
+                      "n=instrucciones (def 16)\r\n");
             break;
         case 'I':
-            uart_puts("I - Info mapa memoria");
-            mon_newline();
+            uart_puts("I - Info mapa memoria\r\n");
             break;
         case 'Q':
-            uart_puts("Q Reset sin boot");
-            mon_newline();
-            uart_puts("QB Reset con boot (BOOT.INI)");
-            mon_newline();
+            uart_puts("Q Reset sin boot\r\n"
+                      "QB Reset con boot (BOOT.INI)\r\n");
             break;
         default:
-            uart_puts("Cmd desconocido");
-            mon_newline();
+            uart_puts("Cmd desconocido\r\n");
             break;
     }
 }
@@ -1135,8 +1015,7 @@ uint8_t monitor_process_cmd(char *cmd) {
     
     if (cmd_match(cmd, "SDFMT")) {
         uint8_t r;
-        uart_puts("Formateando SD...");
-        mon_newline();
+        uart_puts("Formateando SD...\r\n");
         r = mfs_format();
         if (r == MFS_OK) {
             uart_puts("OK: SD formateada");
@@ -1157,9 +1036,8 @@ uint8_t monitor_process_cmd(char *cmd) {
         
         uart_puts("Listo para XMODEM en $");
         mon_print_hex16(addr);
-        mon_newline();
-        uart_puts("Inicie transferencia...");
-        mon_newline();
+        uart_puts("\r\n"
+                  "Inicie transferencia...\r\n");
         
         bytes = xmodem_receive(addr);
         
@@ -1168,8 +1046,8 @@ uint8_t monitor_process_cmd(char *cmd) {
         while(uart_rx_ready()) uart_getc();
         
         if (bytes > 0) {
-            mon_newline();
-            uart_puts("OK: ");
+            uart_puts("\r\n"
+                      "OK: ");
             mon_print_dec((unsigned int)bytes);
             uart_puts(" bytes ($");
             mon_print_hex16((unsigned int)bytes);
@@ -1180,8 +1058,8 @@ uint8_t monitor_process_cmd(char *cmd) {
             mon_newline();
             last_addr = addr;
         } else {
-            mon_newline();
-            uart_puts("Error XMODEM: ");
+            uart_puts("\r\n"
+                      "Error XMODEM: ");
             mon_print_hex8((unsigned char)(-bytes));
             mon_newline();
         }
@@ -1191,8 +1069,7 @@ uint8_t monitor_process_cmd(char *cmd) {
     /* QB: reset forzando la re-lectura de BOOT.INI */
     if (cmd_match(cmd, "QB")) {
         SYSFLAGS = 0;            /* permitir autoboot en el proximo reset */
-        uart_puts("Reset con boot...");
-        mon_newline();
+        uart_puts("Reset con boot...\r\n");
         soft_reset();
     }
     
@@ -1278,8 +1155,7 @@ uint8_t monitor_process_cmd(char *cmd) {
             ptr = parse_hex_token(ptr, &len);
             if (len == 0) len = 16;
             if (len > 255) {
-                uart_puts("Max 255 (FF) lineas");
-                mon_newline();
+                uart_puts("Max 255 (FF) lineas\r\n");
                 len = 255;
             }
             mon_disassemble(addr, (uint8_t)len);
@@ -1292,14 +1168,12 @@ uint8_t monitor_process_cmd(char *cmd) {
         case 'S':
         case 'T':
         case 'V':
-            uart_puts("Cmd deshabilitado p/ XMODEM");
-            mon_newline();
+            uart_puts("Cmd deshabilitado p/ XMODEM\r\n");
             break;
             
         case 'Q': /* Reset sin autoboot */
             SYSFLAGS = SYSFLAG_NOBOOT;   /* no ejecutar BOOT.INI */
-            uart_puts("Reset...");
-            mon_newline();
+            uart_puts("Reset...\r\n");
             soft_reset();
             break;
             
@@ -1356,7 +1230,7 @@ static void mon_read_line(void) {
             if (input_pos > 0) {
                 input_pos--;
                 uart_putc(0x08); /* Cursor atrás */
-                uart_putc(' ');  /* Borrar carácter */
+                mon_print_space();  /* Borrar carácter */
                 uart_putc(0x08); /* Cursor atrás */
             }
             continue;
@@ -1366,8 +1240,7 @@ static void mon_read_line(void) {
         if (c == 0x1B) {
             input_pos = 0;
             input_buffer[0] = '\0';
-            uart_puts(" [ESC]");
-            mon_newline();
+            uart_puts(" [ESC]\r\n");
             return;
         }
         
@@ -1438,15 +1311,9 @@ void monitor_run(void) {
     /* Apagar LEDs al iniciar */
     LEDS = 0xFF;
     
-    mon_newline();
-    uart_puts("--- Monitor 6502 ");
-    uart_puts(VERSION);
-    uart_putc(' ');
-    uart_putc('-');
-    uart_putc('-');
-    uart_putc('-');
-    mon_newline();
-    uart_puts("H=ayuda, SD=SD Card, Q=reset");
+    uart_puts("\r\n"
+              "--- Monitor 6502 " VERSION " ---\r\n"
+              "H=ayuda, SD=SD Card, Q=reset");
     
     /* Montar SD automáticamente */
     mon_newline();

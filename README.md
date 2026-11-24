@@ -1,5 +1,5 @@
 
-# Monitor 6502 v2.7.0 + SD Card + XMODEM + SPI + I2C - Tang Nano 9K
+# Monitor 6502 v2.8.0 + SD Card + XMODEM + SPI + I2C - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI** e **I2C**.
 
@@ -21,6 +21,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
 - ✅ **Ayuda contextual por comando (`H cmd`)
 - ✅ Control de 6 LEDs
+- ✅ Compatible con hardware de 16 KB y de 32 KB de RAM
 - ✅ ROM de 16KB
 - ✅ Compilación con cc65
 - ✅ **Plantillas de programa** incluidas:
@@ -133,7 +134,7 @@ Retorno de $0800
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
 ```
---- Monitor 6502 v2.7.0 ---
+--- Monitor 6502 v2.8.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -193,7 +194,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.7.0 ---
+   --- Monitor 6502 v2.8.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -315,10 +316,11 @@ void volver_al_prompt(void) {
 | `$0200-$07FF` | ~1.5 KB | Variables del monitor (BSS) |
 | `$0800-$3DFF` | ~13.5 KB | **RAM usuario** (para programas) |
 | `$3E00-$3FFF` | 512 bytes | Stack de CC65 |
+| `$4000-$7FFF` | 16 KB | **RAM usuario** (solo hardware de 32 KB) |
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
 
-**RAM libre para programas:** `$0800-$3DFF` (~13.5 KB)
+**RAM libre para programas:** `$0800-$3DFF` (~13.5 KB) y, con 32 KB de RAM, también `$4000-$7FFF` (16 KB)
 
 > ⚠️ **Importante**: Los programas deben cargarse desde $0800 para no interferir con los buffers del sistema de archivos.
 
@@ -472,6 +474,58 @@ rom_mfs_close();
 
 > 📝 **Nota**: Las funciones de escritura (`mfs_create`, `mfs_write`, `mfs_delete`, `mfs_format`) fueron agregadas en v2.4.1 para completar la API.
 
+### Vídeo en ROM (`$BE40`)
+
+Desde la v2.8.0 la ROM incluye las funciones de `videocore-6502-cc65`. La tabla
+empieza con la firma `VC` y la versión (`$BE40-$BE42`); cada función es un
+`JMP` de 3 bytes a partir de `$BE43`. Las direcciones están en
+[src/vctable.s](src/vctable.s) y no cambian entre versiones; quedan 13
+entradas reservadas.
+
+**En C, solo con `romapi.h`:** las 50 funciones están como macros `rom_vc_*`,
+sin enlazar ninguna librería:
+
+```c
+#include "romapi.h"
+
+if (!rom_vc_present()) return 1;   /* monitor anterior a v2.8.0 */
+rom_vc_wait_ready();
+rom_vc_put_str(5, 3, "HOLA");
+```
+
+**En C, con `vcrom.lib`:** se usa el mismo `video.h` y solo cambia la librería
+que se enlaza. El binario queda más pequeño si hay muchas llamadas.
+
+1. Compilar el puente: `cd romvideo && make` genera `output/vcrom.lib`.
+2. Enlazar `vcrom.lib` en lugar de `vc.lib`.
+3. Comprobar la ROM antes de usar el vídeo (en un monitor anterior las
+   llamadas fallarían):
+
+```c
+#include "romvideo.h"
+#include "video.h"
+
+if (!vc_rom_present()) return 1;   /* monitor anterior a v2.8.0 */
+vc_wait_ready();
+```
+
+**En ensamblador:** el último parámetro va en A (o A/X) y los demás en `$F0...`,
+empezando por el más cercano al último; los de 16 bits, byte bajo primero:
+
+```asm
+    ; vc_put_cell(col, row, tile)
+    lda #5
+    sta $F0         ; row
+    lda #10
+    sta $F1         ; col
+    lda #'A'        ; tile
+    jsr $BEA6
+```
+
+- Destruyen A, X, Y y los temporales del monitor (`$16-$1F`). No usan página
+  cero por encima de `$1F` salvo leer `$F0-$F7`.
+- No son reentrantes: no llamarlas a la vez desde el programa y una IRQ.
+
 ---
 
 ```
@@ -504,6 +558,22 @@ rom_mfs_close();
 ---
 
 ## Historial de Versiones
+
+### v2.8.0 (2026-11-24)
+- **Feature**: Rutinas de vídeo en ROM: las 50 funciones de
+  `videocore-6502-cc65`, con una tabla de saltos fija en `$BE40`. Los juegos
+  las usan con las macros `rom_vc_*` de `romapi.h` o enlazando
+  `romvideo/output/vcrom.lib` en lugar de `vc.lib`.
+- **Feature**: El comando `I` muestra la RAM `$4000-$7FFF` del hardware de
+  32 KB. Los programas pueden usar esos 16 KB además de `$0800-$3DFF`.
+- **Fix**: `mfs_list` de la ROM API (`$BF12`) devolvía `$EA` en lugar de los
+  datos del archivo, porque su buffer temporal quedaba en ROM.
+- **Optimization**: Monitor más pequeño, con los mismos comandos y la misma
+  salida: desensamblador con tablas, textos unidos y sin funciones sin uso.
+- **Compatibilidad**: No cambian la ROM API de `$BF00` (direcciones,
+  parámetros y registros), las variables ni el stack (`$3E00-$3FFF`). Los
+  programas anteriores funcionan sin recompilar, y la ROM sirve para hardware
+  de 16 KB (donde `$4000-$7FFF` no existe) y de 32 KB.
 
 ### v2.7.0 (2026-11-03)
 - **Feature**: `XRECV`, `LOAD`, `SAVE` y el modo de carga muestran el tamaño
@@ -703,6 +773,7 @@ Ver documentación completa en `examples/leds/README.md`
 | `$0200-$07FF` | BSS del Monitor (**NO USAR**) |
 | `$0800-$3DFF` | **RAM para programas** |
 | `$3E00-$3FFF` | Stack de CC65 |
+| `$4000-$7FFF` | **RAM para programas** (solo hardware de 32 KB) |
 | `$C001` | Puerto LEDs (lógica negativa) |
 
 ### Programa en Ensamblador (Manual)

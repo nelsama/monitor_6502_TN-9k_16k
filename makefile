@@ -23,7 +23,7 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v2.7.0
+VERSION = v2.8.0
 
 # ============================================
 # HERRAMIENTAS
@@ -140,12 +140,14 @@ MICROFS_ASM_OBJ = $(BUILD_DIR)/microfs_asm.o
 XMODEM_OBJ = $(BUILD_DIR)/xmodem.o
 ROMAPI_OBJ = $(BUILD_DIR)/romapi.o
 TIMER_OBJ = $(BUILD_DIR)/timer.o
+VIDEO_OBJ = $(BUILD_DIR)/video.o
+VCTABLE_OBJ = $(BUILD_DIR)/vctable.o
 I2C_OBJ = $(BUILD_DIR)/i2c.o
 
-# microfs_asm.o va AL FINAL a proposito: contiene mfs_streq, cuyo tamano
+# microfs_asm.o va detras de xmodem.o a proposito: contiene mfs_streq, cuyo tamano
 # cambia con los parches. Si se enlazara antes, su crecimiento desplazaria
 # xmodem.o y alteraria el timing de la recepcion XMODEM.
-OBJS = $(STARTUP_OBJ) $(MAIN_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(SDCARD_ASM_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ)
+OBJS = $(STARTUP_OBJ) $(MAIN_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(SDCARD_ASM_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
 
 # ============================================
 # TARGET PRINCIPAL
@@ -228,6 +230,13 @@ $(XMODEM_OBJ): $(SRC_DIR)/xmodem.c $(SRC_DIR)/xmodem.h $(UART_DIR)/uart.h | $(DI
 
 # ROMAPI (Jump Table)
 $(ROMAPI_OBJ): $(SRC_DIR)/romapi.s | $(DIRSTAMP)
+	$(CA65) -t none -o $@ $<
+
+# Video (assembler): rutinas y tabla de saltos fija
+$(VIDEO_OBJ): $(SRC_DIR)/video.s | $(DIRSTAMP)
+	$(CA65) -t none -o $@ $<
+
+$(VCTABLE_OBJ): $(SRC_DIR)/vctable.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # Timer (assembler) - Usar versión minimal para ahorrar espacio
