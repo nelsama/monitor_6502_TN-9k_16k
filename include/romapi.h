@@ -78,6 +78,8 @@
  *       i2c-6502-cc65. Ademas, i2c_write e i2c_read escriben en $20-$21.
  * NOTA: mfs_list ($BF12) devuelve 15 bytes $EA en monitores anteriores a
  *       v2.8.0.
+ * NOTA: sd_read_sector ($BF72) y sd_write_sector ($BF75) intercambiaban
+ *       las dos mitades del sector antes de v2.9.1 (sector 5 -> 327680).
  *
  * ===========================================================================
  * PRESERVACION DE REGISTROS

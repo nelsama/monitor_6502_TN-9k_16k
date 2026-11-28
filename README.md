@@ -1,5 +1,5 @@
 
-# Monitor 6502 v2.9.0 - Tang Nano 9K
+# Monitor 6502 v2.9.1 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -133,7 +133,7 @@ Retorno de $0800
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
 ```
---- Monitor 6502 v2.9.0 ---
+--- Monitor 6502 v2.9.1 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -193,7 +193,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.9.0 ---
+   --- Monitor 6502 v2.9.1 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -385,8 +385,8 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | Dirección | Función | Conv. | Descripción |
 |-----------|---------|:-----:|-------------|
 | `$BF00` | `sd_init()` | — | Inicializar SD Card |
-| `$BF72` | `sd_read_sector` | [ZP] | Leer sector raw: sector en $F0-$F3, buf en $F4-$F5 |
-| `$BF75` | `sd_write_sector` | [ZP] | Escribir sector raw: sector en $F0-$F3, buf en $F4-$F5 |
+| `$BF72` | `sd_read_sector` | [ZP] | Leer sector raw: sector en $F0-$F3, buf en $F4-$F5. Corregida en v2.9.1 |
+| `$BF75` | `sd_write_sector` | [ZP] | Escribir sector raw: sector en $F0-$F3, buf en $F4-$F5. Corregida en v2.9.1 |
 | `$BF78` | `sd_is_ready()` | — | Verificar si SD está lista |
 | `$BF7B` | `sd_get_type()` | — | Obtener tipo (SD/SDHC) |
 
@@ -655,7 +655,8 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 │   ├── romapi.s            # Tabla de la ROM API ($BF00)
 │   ├── video.s             # Rutinas de vídeo
 │   ├── vctable.s           # Tabla de vídeo ($BE40, generada)
-│   ├── xmodem.c            # Recepción XMODEM
+│   ├── sdcard.s            # Driver de la SD por SPI
+│   ├── xmodem.s            # Recepción XMODEM
 │   └── simple_vectors.s    # Vectores NMI, RESET, IRQ
 ├── include/
 │   └── romapi.h            # Header de la ROM API para programas
@@ -684,6 +685,16 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v2.9.1 (2026-11-28)
+- **Fix**: `sd_read_sector` y `sd_write_sector` de la ROM API (`$BF72`,
+  `$BF75`) intercambiaban las dos mitades del número de sector: pedir el
+  sector 5 leía o escribía el 327680.
+- **Change**: El driver de la SD y la recepción XMODEM pasan a ensamblador
+  (`src/sdcard.s`, `src/xmodem.s`), con el mismo protocolo, los mismos códigos
+  de error y los mismos tiempos de espera. Ocupan 772 bytes en lugar de 1.336,
+  y la ROM pasa de 251 a 872 bytes libres. Es el primer paso para pasar todo el
+  monitor a ensamblador.
 
 ### v2.9.0 (2026-11-28)
 - **Change**: El stack de CC65 del monitor pasa de `$3E00-$3FFF` a
@@ -828,7 +839,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
     - spi-6502-cc65
     - i2c-6502-cc65
     - timer-6502-cc65
-    - sdcard-spi-6502-cc65
+    - sdcard-spi-6502-cc65 (solo se usa su `sdcard.h`)
     - microfs-6502-cc65
 
 ### Compilar

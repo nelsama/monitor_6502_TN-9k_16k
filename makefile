@@ -23,7 +23,7 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v2.9.0
+VERSION = v2.9.1
 
 # ============================================
 # HERRAMIENTAS
@@ -134,7 +134,6 @@ STARTUP_OBJ = $(BUILD_DIR)/startup.o
 VECTORS_OBJ = $(BUILD_DIR)/simple_vectors.o
 SPI_OBJ = $(BUILD_DIR)/spi.o
 SDCARD_OBJ = $(BUILD_DIR)/sdcard.o
-SDCARD_ASM_OBJ = $(BUILD_DIR)/sdcard_asm.o
 MICROFS_OBJ = $(BUILD_DIR)/microfs.o
 MICROFS_ASM_OBJ = $(BUILD_DIR)/microfs_asm.o
 XMODEM_OBJ = $(BUILD_DIR)/xmodem.o
@@ -147,7 +146,7 @@ I2C_OBJ = $(BUILD_DIR)/i2c.o
 # microfs_asm.o va detras de xmodem.o a proposito: contiene mfs_streq, cuyo tamano
 # cambia con los parches. Si se enlazara antes, su crecimiento desplazaria
 # xmodem.o y alteraria el timing de la recepcion XMODEM.
-OBJS = $(STARTUP_OBJ) $(MAIN_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(SDCARD_ASM_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
+OBJS = $(STARTUP_OBJ) $(MAIN_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
 
 # ============================================
 # TARGET PRINCIPAL
@@ -208,11 +207,7 @@ $(SPI_OBJ): $(SPI_DIR)/spi.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # SDCard
-$(SDCARD_OBJ): $(SDCARD_DIR)/sdcard.c $(SPI_DIR)/spi.h | $(DIRSTAMP)
-	$(CC65) $(CFLAGS) -I$(SPI_DIR) -o $(BUILD_DIR)/sdcard.s $<
-	$(CA65) -t none -o $@ $(BUILD_DIR)/sdcard.s
-
-$(SDCARD_ASM_OBJ): $(SDCARD_DIR)/sdcard_asm.s | $(DIRSTAMP)
+$(SDCARD_OBJ): $(SRC_DIR)/sdcard.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # MicroFS
@@ -224,9 +219,8 @@ $(MICROFS_ASM_OBJ): $(MICROFS_DIR)/microfs_asm.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # XMODEM
-$(XMODEM_OBJ): $(SRC_DIR)/xmodem.c $(SRC_DIR)/xmodem.h $(UART_DIR)/uart.h | $(DIRSTAMP)
-	$(CC65) $(CFLAGS) $(INCLUDES) -o $(BUILD_DIR)/xmodem.s $<
-	$(CA65) -t none -o $@ $(BUILD_DIR)/xmodem.s
+$(XMODEM_OBJ): $(SRC_DIR)/xmodem.s | $(DIRSTAMP)
+	$(CA65) -t none -o $@ $<
 
 # ROMAPI (Jump Table)
 $(ROMAPI_OBJ): $(SRC_DIR)/romapi.s | $(DIRSTAMP)

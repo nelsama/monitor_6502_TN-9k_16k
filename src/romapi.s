@@ -365,11 +365,11 @@ mfs_write_wrap:
 
 ; sd_read_sector_wrap: sector en $F0-$F3, buf en $F4-$F5
 _sd_read_sector_wrap:
+    lda     $F2         ; palabra alta del sector primero: en la pila de
+    ldx     $F3         ; cc65 un uint32 va con el byte bajo en (sp)
+    jsr     pushax
     lda     $F0
     ldx     $F1
-    jsr     pushax
-    lda     $F2
-    ldx     $F3
     jsr     pushax
     lda     $F4
     ldx     $F5
@@ -377,11 +377,11 @@ _sd_read_sector_wrap:
 
 ; sd_write_sector_wrap: sector en $F0-$F3, buf en $F4-$F5
 _sd_write_sector_wrap:
+    lda     $F2         ; palabra alta del sector primero: en la pila de
+    ldx     $F3         ; cc65 un uint32 va con el byte bajo en (sp)
+    jsr     pushax
     lda     $F0
     ldx     $F1
-    jsr     pushax
-    lda     $F2
-    ldx     $F3
     jsr     pushax
     lda     $F4
     ldx     $F5
