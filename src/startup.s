@@ -17,6 +17,7 @@
 .import _main
 .import __DATA_LOAD__, __DATA_RUN__, __DATA_SIZE__
 .import __BSS_RUN__, __BSS_SIZE__
+.import __STACK_START__, __STACK_SIZE__
 .importzp sp
 
 ; Variables en zero page: declararlas con .exportzp/.importzp permite que
@@ -31,9 +32,9 @@ _init:
     txs
     
     ; Inicializar stack pointer de CC65 (software stack)
-    lda #<$3FFF
+    lda #<(__STACK_START__ + __STACK_SIZE__)
     sta sp
-    lda #>$3FFF
+    lda #>(__STACK_START__ + __STACK_SIZE__)
     sta sp+1
     
     ; Copiar DATA de ROM a RAM

@@ -44,8 +44,7 @@ make map
 2. Copiar `output/leds.bin` a la SD Card
 3. En el monitor:
    ```
-   SD                      ; Inicializar SD
-   LOAD LEDS               ; Cargar programa
+   LOAD LEDS.BIN           ; Cargar programa
    R                       ; Ejecutar
    ```
 
@@ -56,9 +55,8 @@ make map
 | `$0002-$001F` | Zero Page del Monitor (NO USAR) |
 | `$0020-$007F` | Zero Page disponible para programas |
 | `$0100-$01FF` | Stack del 6502 (compartido) |
-| `$0200-$07FF` | BSS del Monitor (NO USAR) |
-| `$0800-$3DFF` | RAM para programas |
-| `$3E00-$3FFF` | Stack de CC65 |
+| `$0200-$07FF` | Variables y stack del monitor (NO USAR) |
+| `$0800-$7FFF` | RAM para programas (30 KB) |
 | `$C000-$C0FF` | Puertos de I/O |
 
 ## Puertos de Hardware

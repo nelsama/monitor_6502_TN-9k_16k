@@ -1,4 +1,4 @@
-# Monitor 6502 v2.8.0
+# Monitor 6502 v2.9.0
 
 Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang Nano 9K con soporte de SD Card.
 
@@ -8,14 +8,14 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 - ✅ Dump de memoria en formato hex+ASCII
 - ✅ Carga de programas en hexadecimal interactivo
 - ✅ Ejecución de código en cualquier dirección
-- ✅ Desensamblador completo 6502
+- ✅ Desensamblador básico 6502 (52 opcodes)
 - ✅ Fill de memoria
 - ✅ Info de memoria (comando I)
 - ✅ **SD Card**: guardar, cargar, listar, eliminar archivos
 - ✅ **SD montada automáticamente** al iniciar
 - ✅ **Auto-boot**: ejecuta programa automático desde SD
 - ✅ **XMODEM**: transferencia de archivos desde PC
-- ✅ **ROM API**: funciones del sistema disponibles para programas externos
+- ✅ **ROM API**: funciones del sistema y de vídeo disponibles para programas externos
 - ✅ Ayuda contextual por comando (`H cmd`)
 
 ## Mapa de Memoria
@@ -24,13 +24,13 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 |-------|--------|-------------|
 | `$0000-$00FF` | 256 bytes | Zero Page |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$07FF` | 1.5 KB | BSS (variables del monitor) |
-| `$0800-$3DFF` | ~14 KB | **RAM usuario** (para tus programas) |
-| `$3E00-$3FFF` | 512 bytes | Stack de CC65 |
-| `$4000-$7FFF` | 16 KB | **RAM usuario** (solo hardware de 32 KB) |
-| `$C000-$C0FF` | 256 bytes | Puertos I/O |
+| `$0200-$065F` | 1.1 KB | Variables del monitor |
+| `$0660-$07FF` | 416 bytes | Stack de CC65 del monitor |
+| `$0800-$7FFF` | 30 KB | **RAM usuario** (para tus programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
-| `$BF00-$BF83` | 132 bytes | ROM API (Jump Table) |
+| `$BE40-$BEFF` | 192 bytes | — Tabla de vídeo (v2.8.0+) |
+| `$BF00-$BF8D` | 142 bytes | — Tabla de la ROM API y firma |
+| `$C000-$C0FF` | 256 bytes | Puertos I/O |
 
 ## Formato de Parámetros
 
@@ -49,9 +49,9 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 | **RD** | `RD addr` | Leer byte de memoria |
 | **W** | `W addr val` | Escribir byte en memoria |
 | **D** | `D addr [len]` | Dump de memoria hex + ASCII (default: 64 bytes) |
-| **L** | `L addr` | Modo carga de bytes hex interactivo |
+| **L** | `L [addr]` | Modo carga de bytes hex interactivo |
 | **F** | `F addr len val` | Llenar memoria con valor |
-| **M** | `M addr [n]` | Desensamblar n instrucciones (default: 16) |
+| **M** | `M [addr] [n]` | Desensamblar n instrucciones (default: 16) |
 
 ## Comandos de Análisis de Memoria
 
@@ -66,10 +66,11 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 | **SD** | `SD` | (Opcional) Inicializar SD Card (se monta sola al inicio) |
 | **LS** | `LS` | Listar archivos |
 | **SAVE** | `SAVE file addr len` | Guardar memoria a archivo |
-| **LOAD** | `LOAD file addr` | Cargar archivo a memoria |
+| **LOAD** | `LOAD file [addr]` | Cargar archivo a memoria (default: $0800) |
 | **DEL** | `DEL file` | Eliminar archivo |
-| **CAT** | `CAT file` | Ver contenido en hex |
+| **CAT** | `CAT file` | Ver en hex los primeros 256 bytes |
 | **SDFMT** | `SDFMT` | Formatear SD Card |
+| **XRECV** | `XRECV [addr]` | Recibir por XMODEM (default: $0800) |
 
 ## Otros Comandos
 
@@ -84,27 +85,29 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 
 ## SD Card - Ejemplos
 
-### Inicializar y listar
+### Listar
 ```
 >LS
-PROG.BIN     256
-DATA.DAT    1024
-TEST.BIN     128
-3 archivos
+Archivos:
+  PROG.BIN  256 bytes
+  DATA.DAT  1024 bytes
+Total: 2/16 archivos
 ```
 
 ### Guardar programa a SD
 ```
 >SAVE MIPROG.BIN 0800 100
-Guardando MIPROG.BIN...
-256 bytes guardados
+Guardando $0800-$08FF -> MIPROG.BIN
+
+Guardado: 256 bytes ($0100)
 ```
 
 ### Cargar programa desde SD
 ```
 >LOAD MIPROG.BIN 0800
-Cargando MIPROG.BIN en $0800...
-256 bytes cargados
+Cargando MIPROG.BIN (256 bytes, $0100) -> $0800
+
+OK: 256 bytes ($0100) en $0800 -$08FF
 
 >R
 Ejecutando en $0800...
@@ -114,16 +117,16 @@ Ejecutando en $0800...
 
 ## ROM API
 
-La ROM expone funciones en `$BF00-$BF83` para que programas externos (como el SID Player) puedan acceder a SD, UART, SPI, I2C y timer sin incluir librerías.
+La ROM expone 45 funciones en `$BF00-$BF86` (SD, MicroFS, UART, SPI, I2C, timer y XMODEM) y, desde la v2.8.0, 50 de vídeo en `$BE40-$BEFF`, para que los programas externos no tengan que incluir las librerías.
 
-Ver la documentación completa en `include/romapi.h` o en el README principal del proyecto.
+Ver [include/romapi.h](../../include/romapi.h) y el [README principal](../../README.md#rom-api).
 
 ---
 
 ## Notas Técnicas
 
-- **Buffer de entrada**: 64 caracteres máximo por línea
-- **RAM usable**: `$0800-$3DFF` (~14KB para tus programas); con 32 KB de RAM, también `$4000-$7FFF`
+- **Buffer de entrada**: 63 caracteres máximo por línea
+- **RAM usable**: `$0800-$7FFF` (30 KB seguidos para tus programas)
 - **Retorno al monitor**: Tu código debe terminar con `RTS` ($60)
 - **SD Card**: Nombres hasta 12 caracteres (ej: `PROG.BIN`, `LAUNCHER.BIN`)
 - **Velocidad**: CPU 6502 @ 3.375 MHz
@@ -136,9 +139,10 @@ Ver la documentación completa en `include/romapi.h` o en el README principal de
 | LED Config | `$C003` | Configuración E/S |
 | UART Data | `$C020` | Datos TX/RX |
 | UART Status | `$C021` | Estado UART |
-| SPI Data | `$C010` | Datos SPI |
-| SPI Status | `$C011` | Estado SPI |
-| SPI CS | `$C012` | Chip Select |
+| Flag de usuario | `$C004` | bit 0: autoboot (`Q`/`QB`) |
+| I2C | `$C010-$C014` | Bus I2C |
+| Timer | `$C030-$C03C` | Timer/RTC |
+| SPI | `$C040-$C045` | Bus SPI y chip select (SD) |
 
 ## Licencia
 

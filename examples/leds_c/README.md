@@ -8,7 +8,7 @@ Este proyecto es una **plantilla** para crear programas en C que se ejecutan sob
 - ✅ Usa **ROM API** para UART y Timer (no incluye librerías)
 - ✅ Tres efectos de LEDs (Knight Rider, alternado, secuencial)
 - ✅ Timing preciso con timer hardware
-- ✅ Código compacto (~2KB)
+- ✅ Código compacto (~780 bytes)
 - ✅ Totalmente funcional como plantilla
 
 ## Estructura del Proyecto
@@ -55,7 +55,6 @@ make map
 2. Copiar `output/leds_c.bin` a la SD Card como `LEDS_C`
 3. En el monitor:
    ```
-   SD                      ; Inicializar SD
    LOAD LEDS_C             ; Cargar programa (default: $0800)
    R                       ; Ejecutar
    ```
@@ -83,11 +82,12 @@ Para salir, presionar `CTRL+C` o resetear el monitor.
 | `$0002-$001F` | Zero Page del Monitor (NO USAR) |
 | `$0020-$007F` | Zero Page disponible para programas |
 | `$0100-$01FF` | Stack del 6502 (compartido) |
-| `$0200-$07FF` | BSS del Monitor (NO USAR) |
-| `$0800-$3DFF` | RAM para programas (código, datos, BSS) |
-| `$3E00-$3FFF` | Stack de CC65 (512 bytes) |
+| `$0200-$07FF` | Variables y stack del monitor (NO USAR) |
+| `$0800-$7DFF` | RAM para programas (código, datos, BSS) |
+| `$7E00-$7FFF` | Stack de CC65 del programa (512 bytes) |
 | `$C000-$C0FF` | Puertos de I/O |
-| `$BF00-$BF2F` | ROM API (Jump Table) |
+| `$BE40-$BEFF` | Tabla de vídeo de la ROM (v2.8.0+) |
+| `$BF00-$BF86` | ROM API (Jump Table) |
 
 ## Puertos de Hardware
 
@@ -152,12 +152,13 @@ void mi_funcion(void) {
 
 /* Usar en tu código */
 void mi_funcion(void) {
+    uint32_t t = rom_get_micros();  /* Leer microsegundos */
+
     rom_uart_putc('H');        /* Enviar caracter */
     rom_delay_ms(100);         /* Delay de 100ms */
     
     /* Otras funciones disponibles */
     rom_uart_puts("Hello\n");  /* Enviar string */
-    uint32_t t = rom_get_micros();  /* Leer microsegundos */
     rom_delay_us(500);         /* Delay de 500 microsegundos */
 }
 ```
@@ -168,7 +169,7 @@ void mi_funcion(void) {
 
 | Característica | Ensamblador | C |
 |----------------|-------------|---|
-| Tamaño | ~300 bytes | ~2KB |
+| Tamaño | ~130 bytes | ~780 bytes |
 | Velocidad | Más rápido | Aceptable |
 | Facilidad | Más complejo | Más fácil |
 | Mantenimiento | Difícil | Fácil |
@@ -181,7 +182,7 @@ void mi_funcion(void) {
 - El código **inicia en $0800** (segmento STARTUP)
 - Usar **Zero Page $20-$7F** para variables (no $02-$1F)
 - Los LEDs usan **lógica negativa** (0=encendido)
-- El stack de CC65 está en **$3E00-$3FFF** (512 bytes)
+- El stack de CC65 del programa está en **$7E00-$7FFF** (512 bytes)
 - `main()` debe retornar para volver al monitor
 
 ## Resolución de Problemas
@@ -197,7 +198,6 @@ void mi_funcion(void) {
 ## Ver También
 
 - [examples/leds/](../leds/) - Versión en ensamblador (más compacta)
-- [examples/sidplayer/](../sidplayer/) - Ejemplo avanzado en C usando ROM API
 - [include/romapi.h](../../include/romapi.h) - Documentación completa de ROM API
 - [README.md principal](../../README.md) - Documentación del monitor
 

@@ -24,6 +24,7 @@ D:\cc65\lib\none.lib(pushax.o):
     CODE              Offs=0001E2  Size=00001A  Align=00001  Fill=0000
 D:\cc65\lib\none.lib(shl.o):
     CODE              Offs=0001FC  Size=000033  Align=00001  Fill=0000
+D:\cc65\lib\none.lib(sp-compat.o):
 D:\cc65\lib\none.lib(staxsp.o):
     CODE              Offs=00022F  Size=00000B  Align=00001  Fill=0000
 D:\cc65\lib\none.lib(zeropage.o):
@@ -45,91 +46,93 @@ Exports list by name:
 ---------------------
 __BSS_RUN__               000B08 RLA    __BSS_SIZE__              000000 REA    
 __STARTUP__               000001 REA    _main                     00097A RLA    
-aslaxy                    000A4A RLA    decsp1                    0009DD RLA    
-incax1                    0009E6 RLA    incsp1                    0009ED RLA    
-incsp2                    0009FC RLA    jmpvec                    000B05 RLA    
-ldax0sp                   000A0A RLA    ldaxysp                   000A0C RLA    
-popax                     0009F4 RLA    ptr1                      00002E RLZ    
-pusha                     000A17 RLA    pushax                    000A2D RLA    
-regsave                   00002A RLZ    sp                        000026 RLZ    
-staxysp                   000A78 RLA    tmp1                      000036 RLZ    
-
+aslaxy                    000A4A RLA    c_sp                      000026 RLZ    
+decsp1                    0009DD RLA    incax1                    0009E6 RLA    
+incsp1                    0009ED RLA    incsp2                    0009FC RLA    
+jmpvec                    000B05 RLA    ldax0sp                   000A0A RLA    
+ldaxysp                   000A0C RLA    popax                     0009F4 RLA    
+ptr1                      00002E RLZ    pusha                     000A17 RLA    
+pushax                    000A2D RLA    regsave                   00002A RLZ    
+sp                        000026 RLZ    staxysp                   000A78 RLA    
+tmp1                      000036 RLZ    
 
 
 Exports list by value:
 ----------------------
 __BSS_SIZE__              000000 REA    __STARTUP__               000001 REA    
-sp                        000026 RLZ    regsave                   00002A RLZ    
-ptr1                      00002E RLZ    tmp1                      000036 RLZ    
-_main                     00097A RLA    decsp1                    0009DD RLA    
-incax1                    0009E6 RLA    incsp1                    0009ED RLA    
-popax                     0009F4 RLA    incsp2                    0009FC RLA    
-ldax0sp                   000A0A RLA    ldaxysp                   000A0C RLA    
-pusha                     000A17 RLA    pushax                    000A2D RLA    
-aslaxy                    000A4A RLA    staxysp                   000A78 RLA    
-jmpvec                    000B05 RLA    __BSS_RUN__               000B08 RLA    
-
+c_sp                      000026 RLZ    sp                        000026 RLZ    
+regsave                   00002A RLZ    ptr1                      00002E RLZ    
+tmp1                      000036 RLZ    _main                     00097A RLA    
+decsp1                    0009DD RLA    incax1                    0009E6 RLA    
+incsp1                    0009ED RLA    popax                     0009F4 RLA    
+incsp2                    0009FC RLA    ldax0sp                   000A0A RLA    
+ldaxysp                   000A0C RLA    pusha                     000A17 RLA    
+pushax                    000A2D RLA    aslaxy                    000A4A RLA    
+staxysp                   000A78 RLA    jmpvec                    000B05 RLA    
+__BSS_RUN__               000B08 RLA    
 
 
 Imports list:
 -------------
 __BSS_RUN__ ([linker generated]):
-    startup.o                 src\startup.s(12)
+    startup.o                 src\startup.s:12
 __BSS_SIZE__ ([linker generated]):
-    startup.o                 src\startup.s(12)
+    startup.o                 src\startup.s:12
 __STARTUP__ (startup.o):
-    main.o                    src\main.s(13)
+    main.o                    src\main.s:13
 _main (main.o):
-    startup.o                 src\startup.s(11)
+    startup.o                 src\startup.s:11
 aslaxy (shl.o):
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+c_sp (zeropage.o):
+    staxsp.o                  runtime/staxsp.s:8
+    sp-compat.o               /home/runner/work/cc65/cc65/asminc/zeropage.inc:11
+    pushax.o                  runtime/pushax.s:8
+    pusha.o                   runtime/pusha.s:8
+    ldaxsp.o                  runtime/ldaxsp.s:8
+    incsp2.o                  runtime/incsp2.s:8
+    incsp1.o                  runtime/incsp1.s:8
+    decsp1.o                  runtime/decsp1.s:8
 decsp1 (decsp1.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 incax1 (incax1.o):
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
 incsp1 (incsp1.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 incsp2 (incsp2.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 jmpvec (jmpvec.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 ldax0sp (ldaxsp.o):
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
 ldaxysp (ldaxsp.o):
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
 popax (incsp2.o):
-    shl.o                     runtime/shl.s(15)
+    shl.o                     runtime/shl.s:15
 ptr1 (zeropage.o):
-    main.o                    src\main.s(11)
+    main.o                    src\main.s:11
 pusha (pusha.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 pushax (pushax.o):
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
+    main.o                    src\main.s:309
 regsave (zeropage.o):
-    main.o                    src\main.s(10)
-sp (zeropage.o):
-    staxsp.o                  runtime/staxsp.s(8)
-    pushax.o                  runtime/pushax.s(8)
-    pusha.o                   runtime/pusha.s(8)
-    ldaxsp.o                  runtime/ldaxsp.s(8)
-    incsp2.o                  runtime/incsp2.s(8)
-    incsp1.o                  runtime/incsp1.s(8)
-    decsp1.o                  runtime/decsp1.s(8)
-    main.o                    src\main.s(10)
-    startup.o                 src\startup.s(13)
+    main.o                    src\main.s:10
+sp (sp-compat.o):
+    main.o                    src\main.s:10
+    startup.o                 src\startup.s:13
 staxysp (staxsp.o):
-    main.o                    src\main.s(309)
+    main.o                    src\main.s:309
 tmp1 (zeropage.o):
-    shl.o                     runtime/shl.s(16)
+    shl.o                     runtime/shl.s:16
 

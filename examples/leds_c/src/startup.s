@@ -30,10 +30,10 @@ _init:
     txs
     
     ; Inicializar stack pointer de CC65 (software stack)
-    ; Usar $3DFF como tope del stack
-    lda #<$3DFF
+    ; Tope $8000: el stack ocupa $7E00-$7FFF
+    lda #<$8000
     sta sp
-    lda #>$3DFF
+    lda #>$8000
     sta sp+1
     
     ; Inicializar BSS a ceros

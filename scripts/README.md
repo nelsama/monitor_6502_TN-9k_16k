@@ -1,6 +1,25 @@
 # 🔧 Scripts de Desarrollo
 
-Scripts utilitarios para el proyecto Micro6502.
+Scripts utilitarios del monitor.
+
+## 📄 gen_romvideo.py
+
+Genera, a partir de una sola lista de funciones, todo lo relativo a las direcciones
+del vídeo en ROM:
+
+| Archivo | Contenido |
+|---------|-----------|
+| `src/vctable.s` | Tabla de saltos fija en `$BE40` |
+| `include/romapi.h` | Direcciones y macros `rom_vc_*` (entre `VIDEO-INICIO` y `VIDEO-FIN`) |
+| `romvideo/src/*.s` | Librería puente `vcrom.lib` |
+
+```bash
+python scripts/gen_romvideo.py      # desde la raíz del proyecto
+```
+
+- El **orden** de `FUNCS` fija las direcciones públicas: no reordenar ni borrar.
+- Las funciones nuevas van **al final**, con su firma en `SIGS` (63 entradas como máximo).
+- No editar a mano los archivos generados.
 
 ## 📄 bin2rom3.py
 
@@ -9,8 +28,8 @@ Scripts utilitarios para el proyecto Micro6502.
 ### 🚀 Uso Rápido
 
 ```bash
-# Generar ROM de 8KB a partir de main.bin
-python bin2rom3.py build/main.bin -s 8192
+# La ROM del monitor (16KB), como la genera el makefile
+python scripts/bin2rom3.py build/main.bin -s 16384 --name rom --data-width 8 --version v2.8.0 -o output
 
 # ROM personalizada con offset
 python bin2rom3.py build/main.bin -s 0x2000 --offset 0x8000 --name program_rom
@@ -35,6 +54,7 @@ python bin2rom3.py build/main.bin -s 0x2000 --offset 0x8000 --name program_rom
 | `--data-width` | Ancho bus datos (8/16/32) | `8` |
 | `--addr-width` | Ancho bus direcciones | Auto-calculado |
 | `--fill` | Byte de relleno | `0xFF` |
+| `--version` | Versión que se escribe en la cabecera del VHDL | `v2.8.0` |
 | `--offset` | Offset inicial Intel HEX | `0x8000` |
 
 ### 📤 Archivos Generados
@@ -72,7 +92,7 @@ python bin2rom3.py data/lookup.bin -s 4096 --data-width 16 --name data_rom
 ENTITY rom IS
     port (
     clk      : in  std_logic;
-    address  : in  std_logic_vector(12 downto 0);  -- Auto-calculado
+    address  : in  std_logic_vector(13 downto 0);  -- Auto-calculado (16KB)
     data_out : out std_logic_vector(7 downto 0)
     );
 END entity;
@@ -87,4 +107,4 @@ END entity;
 
 ---
 
-Parte del proyecto **Micro6502** - Sistema 6502 en FPGA
+Parte del proyecto **Monitor 6502** para Tang Nano 9K

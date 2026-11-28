@@ -45,8 +45,16 @@ ejemplo/
 
 | Rango | Uso |
 |-------|-----|
-| `$0800-$3DFF` | RAM para programas de usuario |
-| `$0200-$07FF` | Reservado para el monitor (BSS) |
+| `$0020-$007F` | Zero Page para programas |
+| `$00F0-$00F7` | Parámetros de la ROM API |
+| `$0200-$07FF` | Variables y stack del monitor (NO USAR) |
+| `$0800-$7FFF` | RAM para programas de usuario (30 KB) |
+
+## ROM API y Vídeo
+
+Los programas pueden usar las funciones del monitor con
+[include/romapi.h](../include/romapi.h). Desde la v2.8.0 incluye las de vídeo
+(`rom_vc_*`); ver el [README principal](../README.md#rom-api).
 
 ## Requisitos
 

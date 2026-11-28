@@ -1,7 +1,7 @@
 
-# Monitor 6502 v2.8.0 + SD Card + XMODEM + SPI + I2C - Tang Nano 9K
+# Monitor 6502 v2.9.0 - Tang Nano 9K
 
-🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI** e **I2C**.
+🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
 Permite programar, depurar y ejecutar código en tiempo real a través de una interfaz de comandos estilo Wozmon.
 
@@ -12,21 +12,20 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ Lectura/escritura de memoria
 - ✅ Carga de programas en hexadecimal
 - ✅ Ejecución de código en cualquier dirección
-- ✅ Desensamblador completo 6502
-- ✅ Análisis de memoria RAM (scan, test, mapa visual)
+- ✅ Desensamblador básico 6502 (52 opcodes; el resto se muestra como `???`)
+- ✅ Mapa de memoria (`I`)
 - ✅ **SD Card**: guardar, cargar, listar, eliminar archivos
 - ✅ **XMODEM**: transferencia de archivos desde PC
-- ✅ **ROM API completa**: funciones para SD Card, UART, Timer, SPI, I2C, XMODEM
+- ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, MicroFS, UART, Timer, SPI, I2C, XMODEM)
+- ✅ **Vídeo en ROM**: 50 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
-- ✅ **Ayuda contextual por comando (`H cmd`)
+- ✅ **Ayuda contextual** por comando (`H cmd`)
 - ✅ Control de 6 LEDs
-- ✅ Compatible con hardware de 16 KB y de 32 KB de RAM
+- ✅ **30 KB de RAM seguidos** para programas (`$0800-$7FFF`)
 - ✅ ROM de 16KB
 - ✅ Compilación con cc65
-- ✅ **Plantillas de programa** incluidas:
-  - [examples/leds/](examples/leds) - Ensamblador (Knight Rider)
-  - [examples/leds_c/](examples/leds_c) - C con ROM API (3 efectos)
+- ✅ **Plantillas y ejemplos** en [examples/](examples/README.md)
 
 ---
 
@@ -47,14 +46,13 @@ Todo en **HEXADECIMAL** (sin prefijo `$` ni `0x`)
 
 | Comando | Sintaxis | Descripción |
 |---------|----------|-------------|
-| **R** | `R [addr]` | Ejecutar programa (default: $0800) |
-| **Q** | `Q` | Reset del monitor (como reset físico) |
+| **R** | `R [addr]` | Ejecutar programa (default: última dirección usada) |
 | **RD** | `RD addr` | Leer byte de memoria |
 | **W** | `W addr val` | Escribir byte en memoria |
 | **D** | `D addr [len]` | Dump memoria hex+ASCII (default: 64 bytes) |
-| **L** | `L addr` | Cargar bytes hex interactivo (terminar con `.`) |
+| **L** | `L [addr]` | Cargar bytes hex interactivo (terminar con `.`) |
 | **F** | `F addr len val` | Llenar memoria con valor |
-| **M** | `M addr [n]` | Desensamblar n instrucciones (default: 16) |
+| **M** | `M [addr] [n]` | Desensamblar n instrucciones (hex, default: 10 = 16) |
 
 ### Comandos de Análisis de Memoria
 
@@ -66,13 +64,13 @@ Todo en **HEXADECIMAL** (sin prefijo `$` ni `0x`)
 
 | Comando | Sintaxis | Descripción |
 |---------|----------|-------------|
-| **SD** | `SD` | Inicializar SD Card |
+| **SD** | `SD` | Inicializar SD Card (se hace sola al arrancar) |
 | **LS** | `LS` | Listar archivos |
-| **SAVE** | `SAVE file addr end` | Guardar memoria a archivo |
+| **SAVE** | `SAVE file addr len` | Guardar `len` bytes de memoria (1-8000 hex) |
 | **LOAD** | `LOAD file [addr]` | Cargar archivo a memoria (default: $0800) |
 | **DEL** | `DEL file` | Eliminar archivo |
-| **CAT** | `CAT file` | Ver contenido del archivo en hex |
-| **SDFORMAT** | `SDFORMAT` | Formatear SD (borra todo) |
+| **CAT** | `CAT file` | Ver en hex los primeros 256 bytes |
+| **SDFMT** | `SDFMT` | Formatear SD (borra todo) |
 
 ### Comandos XMODEM
 
@@ -108,7 +106,8 @@ $0800 = $A9
 $0800 <- $FF
 
 >D 8000 40       ; Dump 64 bytes desde $8000
-8000: A9 00 8D 01 C0 A9 C0 8D  03 C0 20 00 90 A2 FF CA  |..........  ....|
+8000: A2 FF 9A A9 FF 85 0E A9 3F 85 0F 20 17 80 20 55 |........?.. .. U|
+...
 ```
 
 ### Cargar y ejecutar programa
@@ -119,9 +118,9 @@ Modo carga en $0800 (terminar con '.')
 Cargados 6 bytes ($0006)
 
 >M 0800 3
-0800  A9 3F     LDA #$3F
-0802  8D 01 C0  STA $C001
-0805  60        RTS
+0800  A9 3F    LDA# $3F
+0802  8D 01 C0 STAab $C001
+0805  60       RTS
 
 >R 0800
 Ejecutando en $0800...
@@ -134,7 +133,7 @@ Retorno de $0800
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
 ```
---- Monitor 6502 v2.8.0 ---
+--- Monitor 6502 v2.9.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -161,7 +160,7 @@ Guardado: 256 bytes ($0100)
 >LOAD MIPROG.BIN 0800
 Cargando MIPROG.BIN (256 bytes, $0100) -> $0800
 ..
-OK: 256 bytes ($0100) en $0800-$08FF
+OK: 256 bytes ($0100) en $0800 -$08FF
 
 >R
 Ejecutando en $0800...
@@ -176,9 +175,9 @@ hexadecimal entre paréntesis. El valor hex es el que necesita `SAVE`:
 
 ```
 >XRECV 0800
-OK: 14054 bytes ($36E6) en $0800-$3EE5
+OK: 13696 bytes ($3580) en $0800 -$3D7F
 
->SAVE JUEGO.BIN 0800 36E6     <- se copia tal cual del mensaje anterior
+>SAVE JUEGO.BIN 0800 3580     <- se copia tal cual del mensaje anterior
 ```
 
 ### Auto-boot desde BOOT.INI
@@ -194,13 +193,15 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.8.0 ---
+   --- Monitor 6502 v2.9.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
    Montando MicroFS...
      FS montado OK
-   Cargando BASIC.BIN...
+   Cargando BASIC.BIN (7936 bytes, $1F00) -> $0800
+   .......
+   OK: 7936 bytes ($1F00) en $0800 -$26FF
    Ejecutando en $0800...
    ```
 
@@ -283,7 +284,7 @@ O en ensamblador:
 
 ```c
 void volver_al_menu(void) {
-    sei();                        /* PARAR IRQ antes de reiniciar */
+    __asm__("sei");               /* PARAR IRQ antes de reiniciar */
     SYSFLAGS = 0x00;              /* el monitor ejecutara BOOT.INI */
     __asm__("jmp ($FFFC)");
 }
@@ -293,7 +294,7 @@ Y si quiere volver a un prompt limpio en vez de al menu:
 
 ```c
 void volver_al_prompt(void) {
-    sei();
+    __asm__("sei");
     SYSFLAGS = 0x01;              /* el monitor NO ejecutara BOOT.INI */
     __asm__("jmp ($FFFC)");
 }
@@ -311,16 +312,27 @@ void volver_al_prompt(void) {
 
 | Rango | Tamaño | Descripción |
 |-------|--------|-------------|
-| `$0000-$00FF` | 256 bytes | Zero Page |
+| `$0000-$00FF` | 256 bytes | Zero Page (`$02-$27` la usa el monitor; ver abajo) |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$07FF` | ~1.5 KB | Variables del monitor (BSS) |
-| `$0800-$3DFF` | ~13.5 KB | **RAM usuario** (para programas) |
-| `$3E00-$3FFF` | 512 bytes | Stack de CC65 |
-| `$4000-$7FFF` | 16 KB | **RAM usuario** (solo hardware de 32 KB) |
-| `$C000-$C0FF` | 256 bytes | Puertos I/O |
+| `$0200-$065F` | 1.1 KB | Variables del monitor (hasta `$065A`) |
+| `$0660-$07FF` | 416 bytes | Stack de CC65 del monitor |
+| `$0800-$7FFF` | 30 KB | **RAM usuario** (para programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
+| `$BE40-$BEFF` | 192 bytes | — Tabla de vídeo (v2.8.0+) |
+| `$BF00-$BF8D` | 142 bytes | — Tabla de la ROM API y firma `ROMAPI` |
+| `$C000-$C0FF` | 256 bytes | Puertos I/O |
+| `$D400-$D41F` | 32 bytes | SID |
+| `$D800-$D818` | 25 bytes | Vídeo |
 
-**RAM libre para programas:** `$0800-$3DFF` (~13.5 KB) y, con 32 KB de RAM, también `$4000-$7FFF` (16 KB)
+**RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
+de 32 KB.
+
+> **Desde la v2.9.0** el stack del monitor está en `$0660-$07FF` (antes en
+> `$3E00-$3FFF`). La ROM API lo sigue usando mientras corre el programa, así que
+> los programas no deben escribir en `$0200-$07FF`.
+
+**Zero Page:** los programas usan `$20-$7F`. La ROM API usa `$F0-$F7` para parámetros.
+`i2c_write` e `i2c_read` escriben además en `$20-$21`.
 
 > ⚠️ **Importante**: Los programas deben cargarse desde $0800 para no interferir con los buffers del sistema de archivos.
 
@@ -330,9 +342,11 @@ void volver_al_prompt(void) {
 
 | Puerto | Dirección | Descripción |
 |--------|-----------|-------------|
-| LEDs | `$C001` | 6 LEDs (bits 0-5) |
-| LED Config | `$C003` | Configuración E/S (0=salida) |
+| Puerto 1 | `$C000` | E/S de 8 bits (configuración en `$C002`) |
+| LEDs (puerto 2) | `$C001` | 6 LEDs (bits 0-5, lógica negativa) |
+| Config puertos | `$C002-$C003` | Configuración E/S (0=salida, 1=entrada) |
 | **Flag de usuario** | `$C004` | **bit 0 R/W, persiste al reset** (usado por `Q`/`QB` para el autoboot) |
+| Pulsadores | `$C005` | bit 0 = A, bit 1 = B (0 = pulsado) |
 | I2C | `$C010-$C014` | Bus I2C (prescaler, control, datos, cmd/status) |
 | UART Data | `$C020` | Datos TX/RX |
 | UART Status/Control | `$C021` | Estado UART (lectura) / Control (escritura) |
@@ -342,20 +356,29 @@ void volver_al_prompt(void) {
 | SPI RX Data | `$C040` | Dato SPI recibido (read only) |
 | SPI TX Data | `$C041` | Dato a transmitir (write inicia TX) |
 | SPI Status | `$C042` | Estado SPI (RRDY, TRDY, TMT) |
-| SPI Control | `$C043` | Control SPI (interrupts) |
+| SPI Control | `$C043` | 4 bits de uso libre, sin efecto |
 | SPI SS Mask | `$C044` | Máscara Slave Select |
 | SPI CS Enable | `$C045` | CS Enable (bit0=1 activa CS) |
+| SID | `$D400-$D41F` | Sonido, compatible con el 6581 |
+| Vídeo | `$D800-$D818` | Core de vídeo (VRAM indirecta y registros) |
 | **SD Card** | via SPI `$C040-$C045` | Tarjeta SD accesada por SPI (CS = bit0) |
+
+Los detalles de cada registro están en el proyecto `fpga-6502-16k`.
 
 ---
 
 ## ROM API
 
-La ROM incluye una **API completa** para que programas externos puedan acceder a funciones del sistema sin incluir las librerías. La tabla de saltos está en `$BF00` y permite llamadas desde C o ensamblador.
+La ROM incluye una **API** para que programas externos usen las funciones del sistema sin incluir las librerías, desde C ([include/romapi.h](include/romapi.h)) o ensamblador. Son dos tablas de saltos con direcciones que no cambian entre versiones:
 
-### Funciones Disponibles
+| Tabla | Dirección | Funciones | Firma |
+|-------|-----------|:---------:|-------|
+| Sistema | `$BF00-$BF86` | 45 | `ROMAPI` en `$BF87` |
+| Vídeo (v2.8.0+) | `$BE40-$BEFF` | 50 (13 entradas libres) | `VC` en `$BE40` |
 
-> **Nota sobre parámetros:** Las funciones marcadas con `[ZP]` leen parámetros de Zero Page fijo en lugar del stack de CC65. Son para programas externos que tienen su propio stack. Las funciones sin marca usan fastcall (parámetros solo en registros A/X).
+### Funciones del sistema
+
+> **Nota sobre parámetros:** Las funciones `[ZP]` leen los parámetros de Zero Page fija (`$F0-$F7`), porque el programa y el monitor tienen stacks de CC65 distintos. Las `—` usan solo registros A/X. Las `[stack]` leen del stack de CC65 **del monitor** y no sirven tal cual desde un programa.
 
 **SD Card**
 
@@ -376,9 +399,9 @@ La ROM incluye una **API completa** para que programas externos puedan acceder a
 | `$BF09` | `mfs_read` | [ZP] | Leer datos: buf en $F0-$F1, len en $F2-$F3 |
 | `$BF0C` | `mfs_close()` | — | Cerrar archivo |
 | `$BF0F` | `mfs_get_size()` | — | Obtener tamaño |
-| `$BF12` | `mfs_list` | [ZP] | Listar: index en $F4, info ptr en $F5-$F6 |
+| `$BF12` | `mfs_list` | [ZP] | Listar: index en $F4, info ptr (15 bytes) en $F5-$F6. Corregida en v2.8.0 |
 | `$BF27` | `mfs_read_ext()` | [ZP] | Leer con params en ZP ($F0-$F3) |
-| `$BF3C` | `mfs_create(name, size)` | — | Crear archivo |
+| `$BF3C` | `mfs_create` | [ZP] | Crear archivo: name ptr en $F4-$F5, size en $F6-$F7 |
 | `$BF3F` | `mfs_write` | [ZP] | Escribir datos: buf en $F4-$F5, len en $F6-$F7 |
 | `$BF42` | `mfs_delete` | [ZP] | Eliminar archivo: name ptr en $F4-$F5 |
 | `$BF45` | `mfs_format()` | — | Formatear SD |
@@ -430,49 +453,83 @@ La ROM incluye una **API completa** para que programas externos puedan acceder a
 | Dirección | Función | Descripción |
 |-----------|---------|-------------|
 | `$BF5D` | `i2c_init()` | Inicializar bus I2C |
-| `$BF60` | `i2c_start(dev, rw)` | Iniciar comunicación (START) |
+| `$BF60` | `i2c_start(dev, rw)` | [stack] START: rw en A, dev en el stack del monitor |
 | `$BF63` | `i2c_stop()` | Detener comunicación (STOP) |
 | `$BF66` | `i2c_write_byte(data)` | Escribir un byte (retorna ACK) |
 | `$BF69` | `i2c_read_byte(ack)` | Leer un byte (ACK/NACK) |
-| `$BF6C` | `i2c_write(dev,mem,ab,buf,cnt)` | Escribir bloque completo |
-| `$BF6F` | `i2c_read(dev,mem,ab,buf,cnt)` | Leer bloque completo |
+| `$BF6C` | `i2c_write(dev,mem,ab,buf,cnt)` | [stack] Escribir bloque completo |
+| `$BF6F` | `i2c_read(dev,mem,ab,buf,cnt)` | [stack] Leer bloque completo |
+
+> ⚠️ `i2c_start`, `i2c_write` e `i2c_read` leen parámetros del stack de CC65 del
+> monitor (puntero en `$0E`), así que **no funcionan desde un programa con su propio
+> stack**; tampoco la macro `rom_i2c_start`. Para I2C desde un programa, usar los
+> registros `$C010-$C014` o enlazar `i2c-6502-cc65`.
 
 **Identificador de ROM API**
 
 | Dirección | Contenido |
 |-----------|-----------|
-| `$BF87` | Magic "ROMAPI" + versión (v2.6) |
+| `$BF87-$BF8C` | Firma `ROMAPI` |
+| `$BF8D` | Versión de la tabla: `$26` (no cambia con la versión del monitor) |
 
 ### Uso desde C
 
 ```c
 #include "romapi.h"
 
-// Inicializar SD y montar FS
+char buffer[100];
+unsigned int len;
+
+/* Inicializar SD y montar FS */
 rom_sd_init();
 rom_mfs_mount();
 
-// Crear y escribir archivo
-rom_mfs_create("test.txt", 100);
-rom_mfs_write("Hola Mundo!", 11);
+/* Crear y escribir archivo */
+rom_mfs_create_via_zp("TEST.TXT", 11);
+rom_mfs_write_via_zp("Hola Mundo!", 11);
 rom_mfs_close();
 
-// Leer archivo
-rom_mfs_open("test.txt");
-char buffer[100];
-int len = rom_mfs_read(buffer, 100);
+/* Leer archivo */
+rom_mfs_open("TEST.TXT");
+len = rom_mfs_read_via_zp(buffer, 100);
 rom_mfs_close();
 ```
+
+Listar los archivos:
+
+```c
+rom_mfs_fileinfo_t info;
+unsigned char i;
+
+for (i = 0; i < 16; ++i)
+    if (rom_mfs_list_via_zp(i, &info) == 0)     /* 0 = entrada ocupada */
+        rom_uart_puts(info.name);
+```
+
+> Con un monitor anterior a la v2.8.0, `mfs_list` devuelve 15 bytes `$EA` en lugar
+> de los datos.
 
 ### Uso desde Ensamblador
 
 ```asm
-    JSR $BF00   ; sd_init
-    JSR $BF03   ; mfs_mount
-    JSR $BF3C   ; mfs_create (parámetros en stack)
+    jsr $BF00       ; sd_init
+    jsr $BF03       ; mfs_mount
+
+    lda #<nombre    ; mfs_create("TEST.TXT", 256)
+    sta $F4
+    lda #>nombre
+    sta $F5
+    lda #<256
+    sta $F6
+    lda #>256
+    sta $F7
+    jsr $BF3C       ; A = 0 si todo va bien
+
+nombre: .byte "TEST.TXT",0
 ```
 
-> 📝 **Nota**: Las funciones de escritura (`mfs_create`, `mfs_write`, `mfs_delete`, `mfs_format`) fueron agregadas en v2.4.1 para completar la API.
+Ninguna función conserva A, X ni Y. Los detalles están en
+[include/romapi.h](include/romapi.h).
 
 ### Vídeo en ROM (`$BE40`)
 
@@ -526,29 +583,98 @@ empezando por el más cercano al último; los de 16 bits, byte bajo primero:
   cero por encima de `$1F` salvo leer `$F0-$F7`.
 - No son reentrantes: no llamarlas a la vez desde el programa y una IRQ.
 
+**Cuál usar:** las macros de `romapi.h` no necesitan librería, pero repiten el paso
+de parámetros en cada llamada. Con muchas llamadas ocupa menos `vcrom.lib`.
+
+#### Tabla de vídeo
+
+Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
+
+| Dirección | Función |
+|-----------|---------|
+| `$BE43` | `vc_wait_ready()` |
+| `$BE46` | `vc_wait_vblank()` |
+| `$BE49` | `vc_wait_vblank_end()` |
+| `$BE4C` | `vc_status()` |
+| `$BE4F` | `vc_wait_setup()` |
+| `$BE52` | `vc_clear_vram()` |
+| `$BE55` | `vc_text_init()` |
+| `$BE58` | `vc_clear_attr()` |
+| `$BE5B` | `vc_clear_bg_patterns()` |
+| `$BE5E` | `vc_clear_spr_patterns()` |
+| `$BE61` | `vc_clear_oam()` |
+| `$BE64` | `vc_solid_hit()` |
+| `$BE67` | `vc_set_font_color(color)` |
+| `$BE6A` | `vc_fill_tilemap(tile)` |
+| `$BE6D` | `vc_copy_tilemap(*src)` |
+| `$BE70` | `vc_copy_attr(*src)` |
+| `$BE73` | `vc_blit_screen(*src)` |
+| `$BE76` | `vc_set_scroll_x(x)` |
+| `$BE79` | `vc_set_scroll_y(y)` |
+| `$BE7C` | `vc_pal_ptr(entrada)` |
+| `$BE7F` | `vc_set_bgcolor(rgb444)` |
+| `$BE82` | `vc_sprite_disable(spr)` |
+| `$BE85` | `vc_cell(col, row)` |
+| `$BE88` | `vc_set_raster(line0, line1)` |
+| `$BE8B` | `vc_pal_set(entrada, rgb444)` |
+| `$BE8E` | `vc_pal_load_bg(pal, *colores4)` |
+| `$BE91` | `vc_pal_load_spr(pal, *colores4)` |
+| `$BE94` | `vc_free_cell(col, row)` |
+| `$BE97` | `vc_sprite_set(spr, *s)` |
+| `$BE9A` | `vc_set_band2_scroll(x, y)` |
+| `$BE9D` | `vc_set_band3_scroll(x, y)` |
+| `$BEA0` | `vc_pal_set_bg(pal, color, rgb444)` |
+| `$BEA3` | `vc_pal_set_spr(pal, color, rgb444)` |
+| `$BEA6` | `vc_put_cell(col, row, tile)` |
+| `$BEA9` | `vc_put_char(col, row, c)` |
+| `$BEAC` | `vc_put_attr(col, row, attr)` |
+| `$BEAF` | `vc_put_str(col, row, *str)` |
+| `$BEB2` | `vc_oam_put(spr, field, data)` |
+| `$BEB5` | `vc_box_overlap(*a, *b)` |
+| `$BEB8` | `vc_write(area, addr, data)` |
+| `$BEBB` | `vc_load_bg_pattern(tile, *plan0, *plan1)` |
+| `$BEBE` | `vc_load_spr_pattern(spr, *plan0, *plan1)` |
+| `$BEC1` | `vc_pal_load(entrada, *colores, count)` |
+| `$BEC4` | `vc_set_cell_attr(col, row, pal, flags)` |
+| `$BEC7` | `vc_put_str_pal(col, row, *str, pal)` |
+| `$BECA` | `vc_load_tiles(base, count, *pat0, *pat1)` |
+| `$BECD` | `vc_sprite_move(spr, x, y, flags)` |
+| `$BED0` | `vc_box_contains(*box, px, py)` |
+| `$BED3` | `vc_sprite16_set(first, x, y, tile0, flags)` |
+| `$BED6` | `vc_box_from_sprite(*box, x, y, size)` |
+| `$BED9-$BEFF` | *reservadas (no hacen nada)* |
+
 ---
+
+## Estructura del Proyecto
 
 ```
 ├── src/
 │   ├── main.c              # Programa principal
 │   ├── startup.s           # Código de inicio
+│   ├── romapi.s            # Tabla de la ROM API ($BF00)
+│   ├── video.s             # Rutinas de vídeo
+│   ├── vctable.s           # Tabla de vídeo ($BE40, generada)
+│   ├── xmodem.c            # Recepción XMODEM
 │   └── simple_vectors.s    # Vectores NMI, RESET, IRQ
-├── libs/                   # Librerías (no incluidas, repos separados)
-│   ├── monitor/            # Monitor interactivo
-│   ├── uart/               # Comunicación UART
-│   ├── spi-6502-cc65/      # Bus SPI
-│   ├── sdcard-spi-6502-cc65/  # Driver SD Card
-│   └── microfs-6502-cc65/  # Sistema de archivos
-├── ├── leds/               # Plantilla: efecto Knight Rider (ASM)
-│   │   ├── src/main.s      # Código fuente
-│   │   ├── config/programa.cfg # Configuración del linker
-│   │   ├── makefile        # Compilación
-│   │   └── README.md       # Documentación
-│   ├── leds_c/             # Plantilla: efectos LEDs (C + ROM API)
+├── include/
+│   └── romapi.h            # Header de la ROM API para programas
+├── romvideo/               # Librería puente vcrom.lib (vídeo de la ROM)
+├── libs/
+│   ├── monitor/            # Monitor interactivo (incluido)
+│   ├── uart-6502-cc65/     # Las demás son repos separados, no incluidos
+│   ├── spi-6502-cc65/
+│   ├── i2c-6502-cc65/
+│   ├── timer-6502-cc65/
+│   ├── sdcard-spi-6502-cc65/
+│   └── microfs-6502-cc65/
+├── examples/               # Plantillas y programas de ejemplo
 ├── config/
 │   └── fpga.cfg            # Configuración del linker cc65
 ├── scripts/
-│   └── bin2rom3.py         # Conversor BIN → VHDL
+│   ├── bin2rom3.py         # Conversor BIN → VHDL
+│   └── gen_romvideo.py     # Genera vctable.s, romapi.h (vídeo) y romvideo/src
+├── docs/                   # Informes
 ├── build/                  # Archivos compilados (generado)
 ├── output/
 │   └── rom.vhd             # ROM generada para FPGA
@@ -558,6 +684,18 @@ empezando por el más cercano al último; los de 16 bits, byte bajo primero:
 ---
 
 ## Historial de Versiones
+
+### v2.9.0 (2026-11-28)
+- **Change**: El stack de CC65 del monitor pasa de `$3E00-$3FFF` a
+  `$0660-$07FF` (BSRAM). Los programas tienen `$0800-$7FFF` seguido (30 KB).
+  **Requiere el hardware de 32 KB.**
+- **Change**: Las plantillas de `examples/` usan hasta `$7FFF`; la de C pone su
+  stack en `$7E00-$7FFF`.
+- **Compatibilidad**: La ROM API no cambia (direcciones, parámetros y
+  registros). Los programas que guardaban datos en `$0660-$07FF` deben moverlos
+  (`vi_4mon`, `assembler_4mon`, `Chess_4mon`). Los que usaban `$3E00-$3FFF`
+  siguen funcionando, y ahora sin pisar el stack del monitor.
+- **Docs**: ROM API y mapas de memoria revisados en todos los README.
 
 ### v2.8.0 (2026-11-24)
 - **Feature**: Rutinas de vídeo en ROM: las 50 funciones de
@@ -683,97 +821,70 @@ empezando por el más cercano al último; los de 16 bits, byte bajo primero:
 ## Instalación
 
 ### Requisitos
-- [cc65](https://cc65.github.io/) instalado (configurar ruta en makefile)
+- [cc65](https://cc65.github.io/) instalado (configurar la ruta en el makefile)
 - Python 3 para el script de conversión
-- Librerías en `libs/` (clonar de repos separados):
-    - uart
+- Librerías en `libs/` (clonar de repos separados; `monitor` ya viene incluida):
+    - uart-6502-cc65
     - spi-6502-cc65
     - i2c-6502-cc65
+    - timer-6502-cc65
     - sdcard-spi-6502-cc65
     - microfs-6502-cc65
-    - monitor
 
 ### Compilar
 ```bash
 make
 ```
 
-### Cargar en FPGA
-Copiar `output/rom.vhd` al proyecto FPGA y sintetizar con Gowin EDA.
+Si el lanzador `py` no está en el PATH: `make PYTHON=ruta/a/python.exe`.
 
----s Plantillas (Recomendado)
-
-Existen **tres plantillas** completas según tus necesidades:
-
-#### Plantilla en Ensamblador (`examples/leds/`)
-Ideal para programas pequeños y rápidos
-
-### 🚀 Usar la Plantilla (Recomendado)
-
-La carpeta `examples/leds/` contiene una **plantilla completa** para crear programas en ensamblador:
+La librería puente de vídeo es opcional y se compila aparte (necesita `sh`, por
+ejemplo MSYS2 o Git Bash):
 
 ```bash
-cd examples/leds
-make        # Compilar
-make info   # Ver tamaño
-make map    # Ver mapa de memoria
+cd romvideo && make      # genera output/vcrom.lib
 ```
 
-El programa compilado (`output/leds.bin`) se carga en el monitor:
+Si se añaden funciones de vídeo, hay que ponerlas **al final** de `FUNCS` en
+`scripts/gen_romvideo.py` y ejecutar `python scripts/gen_romvideo.py`.
+
+### Cargar en FPGA
+Copiar `output/rom.vhd` al proyecto FPGA (`fpga-6502-16k/src/rom.vhd`) y sintetizar con Gowin EDA.
+
+---
+
+## Crear Programas
+
+### Plantillas
+
+| Plantilla | Lenguaje | Para qué |
+|-----------|----------|----------|
+| [examples/leds/](examples/leds/README.md) | Ensamblador | Programas pequeños y rápidos |
+| [examples/leds_c/](examples/leds_c/README.md) | C + ROM API | Programas más complejos |
+
+Hay más ejemplos en [examples/](examples/README.md). Para crear un programa:
+
+1. Copiar la carpeta de la plantilla con otro nombre
+2. Editar `src/main.s` o `src/main.c`
+3. Compilar con `make` (`make info` muestra el tamaño y `make map` el mapa)
+
+Copiar el binario a la SD o enviarlo por XMODEM, y ejecutarlo:
 
 ```
-SD                      ; Inicializar SD
 LOAD LEDS.BIN           ; Cargar programa (default $0800)
 R                       ; Ejecutar
 ```
- en ASM:**
-1. Copia la carpeta `examples/leds/` con otro nombre
-2. Edita `src/main.s` con tu código
-3. Compila con `make`
-
-Ver [examples/leds/README.md](examples/leds/README.md)
-
-#### Plantilla en C (`examples/leds_c/`)
-Ideal para programas complejos usando ROM API:
-
-```bash
-cd examples/leds_c
-make        # Compilar
-make info   # Ver tamaño
-```
-
-Características:
-- ✅ Usa **ROM API** (UART, Timer hardware)
-- ✅ Código en C más fácil de mantener
-- ✅ Tres efectos de LEDs con timing preciso
-- ✅ Tamaño compacto (~1.2KB)
-
-**Para crear tu propio programa en C:**
-1. Copia la carpeta `examples/leds_c/` con otro nombre
-2. Edita `src/main.c` con tu código
-3. Compila con `make`
-
-Ver [examples/leds_c/README.md](examples/leds_c/README.md)
-
-### Requisitos
-**Para crear tu propio programa:**
-1. Copia la carpeta `examples/leds/` con otro nombre
-2. Edita `src/main.s` con tu código
-3. Compila con `make`
-
-Ver documentación completa en `examples/leds/README.md`
 
 ### Mapa de Memoria para Programas
 
 | Rango | Uso |
 |-------|-----|
-| `$0002-$001F` | Zero Page del Monitor (**NO USAR**) |
+| `$0002-$001F` | Zero Page del monitor (**NO USAR**) |
 | `$0020-$007F` | Zero Page disponible para programas |
+| `$00F0-$00F7` | Parámetros de la ROM API |
 | `$0100-$01FF` | Stack del 6502 (compartido) |
-| `$0200-$07FF` | BSS del Monitor (**NO USAR**) |
-| `$0800-$3DFF` | **RAM para programas** |
-| `$3E00-$3FFF` | Stack de CC65 |
-| `$4000-$7FFF` | **RAM para programas** (solo hardware de 32 KB) |
+| `$0200-$07FF` | Variables y stack del monitor (**NO USAR**) |
+| `$0800-$7FFF` | **RAM para programas** (30 KB) |
 | `$C001` | Puerto LEDs (lógica negativa) |
 
 ### Programa en Ensamblador (Manual)
@@ -795,8 +906,6 @@ Compilar:
 ```bash
 ca65 -t none -o ejemplo.o ejemplo.s
 ld65 -C examples/leds/config/programa.cfg -o EJEMPLO.BIN ejemplo.o
-> **Nota:** El Timer ($C030-$C03C) se accede directamente por hardware, no está en la ROM API.
-
 ```
 
 ### Cargar y ejecutar

@@ -408,11 +408,11 @@ static void mon_disassemble(uint16_t addr, uint8_t lines) {
 
 /* Constantes del mapa de memoria */
 #define RAM_START       0x0100
-#define RAM_END         0x3DFF
+#define RAM_END         0x7FFF
 #define ZP_START        0x0002
 #define ZP_END          0x00FF
-#define STACK_START     0x3E00
-#define STACK_END       0x3FFF
+#define STACK_START     0x0660
+#define STACK_END       0x07FF
 #define ROM_START       0x8000
 #define ROM_END         0x9FFF
 #define IO_START        0xC000
@@ -447,11 +447,11 @@ static void mon_info(void) {
     uart_puts("\r\n"
               "=== MAPA MEMORIA ===\r\n\r\n"
               "ZP:  $0002-$00FF\r\n"
-              "RAM: $0100-$3DFF,$4000-$7FFF\r\n"
-              "Stk: $3E00-$3FFF\r\n"
+              "RAM: $0100-$7FFF\r\n"
+              "Stk: $0660-$07FF\r\n"
               "ROM: $8000-$BFFF\r\n"
               "I/O: $C000-$C0FF\r\n\r\n"
-              "Progs: $0800-$3DFF,$4000-$7FFF\r\n");
+              "Progs: $0800-$7FFF\r\n");
 }
 
 /**
@@ -805,7 +805,7 @@ static void mon_sd_cat(const char *name) {
  * - Es un FF en el FPGA que NO esta en el dominio de reset: sobrevive a
  *   S1 y al reset por software; solo se pierde al recargar el bitstream.
  * - Antes se usaba RAM en $3FFE-$3FFF, pero el software stack de CC65
- *   arranca en $3FFF y pisaba el flag: el autoboot se repetia sin control.
+ *   arrancaba en $3FFF y pisaba el flag: el autoboot se repetia sin control.
  * - 1 = saltar autoboot | 0 = permitir autoboot
  *
  * Un programa puede decidir que pasa al volver al monitor:
