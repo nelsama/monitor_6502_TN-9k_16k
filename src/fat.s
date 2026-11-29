@@ -838,7 +838,12 @@ scand:  jsr zft
         beq @take
         dec dwant
         jmp @cmp
-@take:  jsr fmtn
+@take:  jsr fmtn                    ; guardar el nombre: addsh cambia dn
+        ldy #11
+@sv:    lda dn,y
+        sta cbuf,y
+        dey
+        bpl @sv
         lda #$FF
         sta dwant
 @cmp:   ldy #10
@@ -1505,7 +1510,7 @@ _fat_dirlist:
         lda dinfo+1
         sta ptr2+1
         ldy #11
-@c:     lda dn,y
+@c:     lda cbuf,y
         sta (ptr2),y
         dey
         bpl @c

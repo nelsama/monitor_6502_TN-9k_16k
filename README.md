@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.2.0 - Tang Nano 9K
+# Monitor 6502 v3.2.1 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -170,7 +170,7 @@ sin recompilar.
   copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
 
 ```
---- Monitor 6502 v3.2.0 ---
+--- Monitor 6502 v3.2.1 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -273,7 +273,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.2.0 ---
+   --- Monitor 6502 v3.2.1 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -791,6 +791,14 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.2.1 (2026-11-29)
+- **Fix**: `fat_dirlist` ($BF9A) devolvía el nombre del último archivo de la
+  carpeta en vez del de la subcarpeta cuando había archivos detrás de ella (en
+  la v3.1.0, `LS` mostraba todas las carpetas como `BOOT.INI <DIR>`). La v3.2.0
+  ya no lo usaba en `LS`, pero seguía mal en la ROM API.
+- **Probado** en la placa: el launcher muestra las carpetas de una SD hecha en
+  el PC.
 
 ### v3.2.0 (2026-11-29)
 - **Feature**: ROM API `fat_readdir` (`$BF9D`): lee la carpeta actual entera de
