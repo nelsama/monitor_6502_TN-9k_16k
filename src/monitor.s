@@ -9,13 +9,13 @@
 ;
 ; Pagina cero:
 ;   A0, L0, V0 ($02-$07: los punteros de startup.s, libres tras el arranque)
-;     guardan argumentos y contadores que deben sobrevivir a MicroFS.
-;   ptr1-ptr4, tmp1, tmp2: temporales (MicroFS y uart_puts los destruyen).
+;     guardan argumentos y contadores que deben sobrevivir al FAT.
+;   ptr1-ptr4, tmp1, tmp2: temporales (el FAT y uart_puts los destruyen).
 ; Los valores de 16 bits se guardan en la pila del 6502 con el byte bajo
 ; primero (el alto queda encima).
 ;
 ; Variables: 69 bytes de BSS y ninguno de DATA, como monitor.c, para que la
-; tabla de MicroFS siga en $0254 (assembler_4mon la lee directamente).
+; tabla de archivos siga en $0254 (assembler_4mon la lee directamente).
 ; ============================================================================
 
         .export _main, _mon_sd_load, _mon_execute
@@ -25,10 +25,10 @@
         .import _mfs_delete, _mfs_read, _mfs_write, _mfs_list, _mfs_get_size
         .import _xmodem_receive, _soft_reset
         .import pushax, pusha, popax
-        .import _filetab
+        .import _filetab, fat_type
         .importzp sptr1, sptr2, scount, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2
 
-        .assert _filetab = $0254, lderror, "la tabla de MicroFS debe quedar en $0254 (assembler_4mon la lee)"
+        .assert _filetab = $0254, lderror, "la tabla de archivos debe quedar en $0254 (assembler_4mon la lee)"
 
 A0 = sptr1                  ; direccion
 L0 = sptr2                  ; longitud / bytes hechos
@@ -1154,7 +1154,7 @@ fsok:   lda fs_mounted
 @f:     rts
 
 ; ---------------------------------------------------------------------------
-; sd_mount: SD + MicroFS (al arrancar y con el comando SD)
+; sd_mount: SD + FAT (al arrancar y con el comando SD)
 ; ---------------------------------------------------------------------------
 sd_mount:
         jsr print
@@ -1183,7 +1183,7 @@ sd_mount:
 @h:     lda #'H'
 @t:     jsr putc
         jsr print
-        .byte "D", 13, 10, "Montando MicroFS...", 13, 10, 0
+        .byte "D", 13, 10, "Montando FAT...", 13, 10, 0
         jsr _mfs_mount
         cmp #2                      ; MFS_ERR_NOFS
         bne @res
@@ -1209,7 +1209,16 @@ sd_mount:
         lda #1
         sta fs_mounted
         jsr print
-        .byte "  FS montado OK", 0
+        .byte "  FAT", 0
+        lda fat_type                ; 0 = FAT16, 1 = FAT32
+        beq @16
+        jsr print
+        .byte "32", 0
+        jmp @mo
+@16:    jsr print
+        .byte "16", 0
+@mo:    jsr print
+        .byte " montado OK", 0
         jmp newline
 @bad:   pha
         jsr print

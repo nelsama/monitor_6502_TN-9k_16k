@@ -10,6 +10,9 @@
 ; El sector llega en la pila de cc65 (4 bytes, byte bajo primero) y el
 ; puntero en A/X. Devuelven el codigo en A, con X = 0.
 ;
+; sd_rd y sd_wr (para fat.s) hacen lo mismo con el sector en sd_lba (4 bytes,
+; byte bajo primero) en lugar de la pila.
+;
 ; Mismo protocolo y mismos codigos de error que la version en C. Los limites
 ; de espera estan multiplicados por 3: cada vuelta es mas rapida que en C y
 ; asi el tiempo maximo de espera no baja.
@@ -20,7 +23,8 @@
 
         .export _sd_init, _sd_read_sector, _sd_write_sector
         .export _sd_is_ready, _sd_get_type
-        .import incsp4
+        .export sd_rd, sd_wr
+        .import incsp4, sd_lba
         .importzp c_sp, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2
 
 SPI_RX_DATA = $C040
@@ -250,9 +254,21 @@ sector: sta ptr1
         lda (c_sp),y
         sta ARG
         jsr incsp4
-        lda sd_type
+        jmp shft
+
+; lbarg: lo mismo con el sector en sd_lba
+lbarg:  sta ptr1
+        stx ptr1+1
+        ldx #3
+        ldy #0
+@c:     lda sd_lba,x
+        sta ARG,y
+        iny
+        dex
+        bpl @c
+shft:   lda sd_type
         cmp #2
-        beq @fin
+        beq fin
         ldx #9                      ; SDSC: direccion en bytes (x512)
 @sh:    asl ARG+3
         rol ARG+2
@@ -260,14 +276,16 @@ sector: sta ptr1
         rol ARG
         dex
         bne @sh
-@fin:   rts
+fin:    rts
 
 ; ---------------------------------------------------------------------------
 ; uint8_t sd_read_sector(uint32_t sector, uint8_t *buf)
 ; ---------------------------------------------------------------------------
 _sd_read_sector:
         jsr sector
-        jsr cs_low
+        jmp rdgo
+sd_rd:  jsr lbarg
+rdgo:   jsr cs_low
         lda #CMD17
         ldx #$FF
         jsr cmd
@@ -308,7 +326,9 @@ done:   jsr cs_end
 ; ---------------------------------------------------------------------------
 _sd_write_sector:
         jsr sector
-        jsr cs_low
+        jmp wrgo
+sd_wr:  jsr lbarg
+wrgo:   jsr cs_low
         lda #CMD24
         ldx #$FF
         jsr cmd

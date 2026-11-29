@@ -1,5 +1,5 @@
 
-# Monitor 6502 v2.9.2 - Tang Nano 9K
+# Monitor 6502 v3.0.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -14,9 +14,9 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ Ejecución de código en cualquier dirección
 - ✅ Desensamblador básico 6502 (52 opcodes; el resto se muestra como `???`)
 - ✅ Mapa de memoria (`I`)
-- ✅ **SD Card**: guardar, cargar, listar, eliminar archivos
+- ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
-- ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, MicroFS, UART, Timer, SPI, I2C, XMODEM)
+- ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
 - ✅ **Vídeo en ROM**: 50 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
@@ -132,14 +132,45 @@ Retorno de $0800
 
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
+#### Sistema de archivos FAT (v3.0.0)
+
+Desde la v3.0.0 la SD usa **FAT16 o FAT32**, el formato normal de las tarjetas:
+se puede preparar y leer en el PC. Antes usaba MicroFS, un formato propio que el
+PC no entendía. La ROM API es la misma, así que los programas siguen funcionando
+sin recompilar.
+
+- **Preparar la tarjeta**: formatearla en el PC como FAT32 (o FAT16) y copiar los
+  archivos en la raíz. exFAT **no** sirve: las SD de 64 GB o más vienen en exFAT
+  y hay que formatearlas como FAT32.
+- **Particiones**: se usa la primera partición del MBR, o la tarjeta entera si no
+  tiene MBR.
+- **Solo el directorio raíz** y nombres **8.3** (`JUEGO.BIN`, `RECORDS.DAT`), sin
+  distinguir mayúsculas. Las carpetas, la etiqueta de volumen y los archivos
+  ocultos o de sistema no se ven. Un nombre largo del PC aparece con su nombre
+  corto (`NOMBRE~1.TXT`).
+- **Tamaño máximo por archivo: 65.535 bytes**, como antes. Si un archivo del PC es
+  más grande, se ve con ese tamaño y solo se leen esos bytes.
+- **`LS` muestra los primeros 16 archivos** de la raíz (la API lista hasta 16).
+  `LOAD`, `CAT`, `DEL` y `SAVE` encuentran cualquier archivo de la raíz.
+- **Nombres de 11 letras sin punto**: ocupan nombre y extensión, así que
+  `ABCDEFGHBIN` es el archivo `ABCDEFGH.BIN` del PC. Los nombres 8.3 completos
+  (12 caracteres con el punto) se listan así, sin punto, para que quepan en los
+  12 bytes de `mfs_fileinfo_t`.
+- **`SDFMT`** deja la tarjeta vacía. Si ya tiene FAT, conserva el formato y el
+  tamaño (borra las FAT y la raíz; en una tarjeta grande tarda unos segundos). Si
+  no tiene, crea un MBR con una partición FAT16 de 8 MB en el sector 2048, que
+  sirve en cualquier SD. Para usar toda la tarjeta, formatear en el PC.
+- Las tarjetas con **MicroFS** (v2.9.x o anterior) no se pueden leer: hay que
+  copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
+
 ```
---- Monitor 6502 v2.9.2 ---
+--- Monitor 6502 v3.0.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
   SD OK, tipo: SD
-Montando MicroFS...
-  FS montado OK
+Montando FAT...
+  FAT32 montado OK
 
 >
 ```
@@ -193,12 +224,12 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.9.2 ---
+   --- Monitor 6502 v3.0.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
-   Montando MicroFS...
-     FS montado OK
+   Montando FAT...
+     FAT32 montado OK
    Cargando BASIC.BIN (7936 bytes, $1F00) -> $0800
    .......
    OK: 7936 bytes ($1F00) en $0800 -$26FF
@@ -314,8 +345,8 @@ void volver_al_prompt(void) {
 |-------|--------|-------------|
 | `$0000-$00FF` | 256 bytes | Zero Page (`$02-$27` la usa el monitor; ver abajo) |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$065F` | 1.1 KB | Variables del monitor (hasta `$065A`) |
-| `$0660-$07FF` | 416 bytes | Stack de CC65 del monitor |
+| `$0200-$077F` | 1.4 KB | Variables del monitor y del FAT (hasta `$06E8`) |
+| `$0780-$07FF` | 128 bytes | Stack de CC65 del monitor |
 | `$0800-$7FFF` | 30 KB | **RAM usuario** (para programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
 | `$BE40-$BEFF` | 192 bytes | — Tabla de vídeo (v2.8.0+) |
@@ -327,9 +358,12 @@ void volver_al_prompt(void) {
 **RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
 de 32 KB.
 
-> **Desde la v2.9.0** el stack del monitor está en `$0660-$07FF` (antes en
-> `$3E00-$3FFF`). La ROM API lo sigue usando mientras corre el programa, así que
-> los programas no deben escribir en `$0200-$07FF`.
+> **Desde la v2.9.0** el stack del monitor está debajo de los programas (antes
+> en `$3E00-$3FFF`); en la v3.0.0 pasa a `$0780-$07FF`. La ROM API usa
+> `$0200-$07FF` mientras corre el programa, así que los programas no deben
+> escribir ahí. La tabla de archivos sigue en `$0254` con el formato de MicroFS
+> (16 filas de 32 bytes desde `$0264`: nombre en los bytes 0-11, tamaño en los
+> 14-15).
 
 **Zero Page:** los programas usan `$20-$7F`. La ROM API usa `$F0-$F7` para parámetros.
 `i2c_write` e `i2c_read` escriben además en `$20-$21`.
@@ -390,11 +424,11 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | `$BF78` | `sd_is_ready()` | — | Verificar si SD está lista |
 | `$BF7B` | `sd_get_type()` | — | Obtener tipo (SD/SDHC) |
 
-**MicroFS (Sistema de archivos)**
+**Archivos (FAT16/FAT32; nombres `mfs_*` de MicroFS por compatibilidad)**
 
 | Dirección | Función | Conv. | Descripción |
 |-----------|---------|:-----:|-------------|
-| `$BF03` | `mfs_mount()` | — | Montar sistema de archivos |
+| `$BF03` | `mfs_mount()` | — | Montar sistema de archivos: 0 OK, 1 error de SD, 2 sin FAT |
 | `$BF06` | `mfs_open` | [ZP] | Abrir archivo: name ptr en $F4-$F5 |
 | `$BF09` | `mfs_read` | [ZP] | Leer datos: buf en $F0-$F1, len en $F2-$F3 |
 | `$BF0C` | `mfs_close()` | — | Cerrar archivo |
@@ -404,7 +438,7 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | `$BF3C` | `mfs_create` | [ZP] | Crear archivo: name ptr en $F4-$F5, size en $F6-$F7 |
 | `$BF3F` | `mfs_write` | [ZP] | Escribir datos: buf en $F4-$F5, len en $F6-$F7 |
 | `$BF42` | `mfs_delete` | [ZP] | Eliminar archivo: name ptr en $F4-$F5 |
-| `$BF45` | `mfs_format()` | — | Formatear SD |
+| `$BF45` | `mfs_format()` | — | Dejar la SD vacía (ver [Sistema de archivos FAT](#sistema-de-archivos-fat-v300)) |
 | `$BF7E` | `mfs_load_file` | [ZP] | Cargar archivo SD a memoria: name en $F4-$F5, addr en $F6-$F7 |
 | `$BF81` | `mfs_load_run` | [ZP] | Cargar y ejecutar archivo SD: name en $F4-$F5, addr en $F6-$F7 |
 | `$BF84` | `mfs_seek(offset)` | — | Posicionar puntero de lectura: offset en A/X |
@@ -656,6 +690,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 │   ├── video.s             # Rutinas de vídeo
 │   ├── vctable.s           # Tabla de vídeo ($BE40, generada)
 │   ├── sdcard.s            # Driver de la SD por SPI
+│   ├── fat.s               # Sistema de archivos FAT16/FAT32
 │   ├── xmodem.s            # Recepción XMODEM
 │   └── simple_vectors.s    # Vectores NMI, RESET, IRQ
 ├── include/
@@ -667,8 +702,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 │   ├── spi-6502-cc65/
 │   ├── i2c-6502-cc65/
 │   ├── timer-6502-cc65/
-│   ├── sdcard-spi-6502-cc65/
-│   └── microfs-6502-cc65/
+│   └── sdcard-spi-6502-cc65/
 ├── examples/               # Plantillas y programas de ejemplo
 ├── config/
 │   └── fpga.cfg            # Configuración del linker cc65
@@ -685,6 +719,22 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.0.0 (2026-11-29)
+- **Feature**: La SD pasa de MicroFS a **FAT16/FAT32** (`src/fat.s`, en
+  ensamblador): tarjetas formateadas en el PC, con o sin MBR, archivos
+  fragmentados, las dos copias de la FAT y nombres en minúsculas de Windows. Ver
+  [Sistema de archivos FAT](#sistema-de-archivos-fat-v300).
+- **Change**: La ROM API de archivos no cambia (mismas direcciones, parámetros
+  y códigos de error), y `create`, `write`, `seek` y `list` se comportan como en
+  MicroFS. La tabla de `$0254` sigue con el mismo formato (assembler_4mon la lee).
+- **Change**: `SDFMT` y `mfs_format` conservan el FAT de la tarjeta; sin FAT,
+  crean una partición FAT16 de 8 MB.
+- **Change**: El monitor indica el tipo al montar (`FAT16 montado OK` /
+  `FAT32 montado OK`).
+- **Change**: Ya no queda código en C. El stack de CC65 pasa a `$0780-$07FF`
+  (128 bytes) y la ROM queda con 3.985 bytes libres.
+- **Incompatible**: las tarjetas MicroFS no se leen; copiar los archivos antes.
 
 ### v2.9.2 (2026-11-28)
 - **Change**: El monitor (comandos, desensamblador, SD, ayuda, autoboot y
@@ -848,8 +898,6 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
     - spi-6502-cc65
     - i2c-6502-cc65
     - timer-6502-cc65
-    - sdcard-spi-6502-cc65 (solo se usa su `sdcard.h`)
-    - microfs-6502-cc65
 
 ### Compilar
 ```bash
@@ -903,7 +951,7 @@ R                       ; Ejecutar
 | `$0020-$007F` | Zero Page disponible para programas |
 | `$00F0-$00F7` | Parámetros de la ROM API |
 | `$0100-$01FF` | Stack del 6502 (compartido) |
-| `$0200-$07FF` | Variables y stack del monitor (**NO USAR**) |
+| `$0200-$07FF` | Variables, tabla de archivos y stack del monitor (**NO USAR**) |
 | `$0800-$7FFF` | **RAM para programas** (30 KB) |
 | `$C001` | Puerto LEDs (lógica negativa) |
 

@@ -1,5 +1,5 @@
 # Makefile para 6502 Monitor + SD Card
-# Monitor en ensamblador (src/*.s) + MicroFS en C
+# Monitor en ensamblador (src/*.s), con FAT16/FAT32 en src/fat.s
 #
 # Compatible con:
 #   - make + cmd.exe      (Windows, GnuWin32/nmake-style make)
@@ -23,7 +23,7 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v2.9.2
+VERSION = v3.0.0
 
 # Partes de la version para monitor.s (VERSION = vMAJ.MIN.PATCH)
 VPARTS = $(subst ., ,$(patsubst v%,%,$(VERSION)))
@@ -104,7 +104,7 @@ TARGET = $(BUILD_DIR)/main.bin
 # ============================================
 CONFIG = $(CONFIG_DIR)/fpga.cfg
 PLATAFORMA = $(CC65_HOME)\lib\none.lib
-# Solo para microfs.c, lo unico que sigue en C.
+# Ya no hay codigo en C: CFLAGS queda por si se vuelve a añadir alguno.
 # -W const-overflow: avisa cuando una constante no cabe en el tipo destino
 # y se promociona (p. ej. 50000 -> long de 32 bits).
 CFLAGS = -t none -O --cpu 6502 -W const-overflow -DVERSION=\"$(VERSION)\"
@@ -123,12 +123,10 @@ endif
 UART_DIR = $(LIB_DIR)/uart-6502-cc65
 MONITOR_DIR = $(LIB_DIR)/monitor
 SPI_DIR = $(LIB_DIR)/spi-6502-cc65
-SDCARD_DIR = $(LIB_DIR)/sdcard-spi-6502-cc65
-MICROFS_DIR = $(LIB_DIR)/microfs-6502-cc65
 TIMER_DIR = $(LIB_DIR)/timer-6502-cc65/src
 I2C_DIR = $(LIB_DIR)/i2c-6502-cc65
 
-INCLUDES = -I$(UART_DIR) -I$(SPI_DIR) -I$(SDCARD_DIR) -I$(MICROFS_DIR) -I$(TIMER_DIR) -I$(I2C_DIR)
+INCLUDES = -I$(UART_DIR) -I$(SPI_DIR) -I$(TIMER_DIR) -I$(I2C_DIR)
 
 # ============================================
 # ARCHIVOS OBJETO
@@ -139,8 +137,7 @@ STARTUP_OBJ = $(BUILD_DIR)/startup.o
 VECTORS_OBJ = $(BUILD_DIR)/simple_vectors.o
 SPI_OBJ = $(BUILD_DIR)/spi.o
 SDCARD_OBJ = $(BUILD_DIR)/sdcard.o
-MICROFS_OBJ = $(BUILD_DIR)/microfs.o
-MICROFS_ASM_OBJ = $(BUILD_DIR)/microfs_asm.o
+FAT_OBJ = $(BUILD_DIR)/fat.o
 XMODEM_OBJ = $(BUILD_DIR)/xmodem.o
 ROMAPI_OBJ = $(BUILD_DIR)/romapi.o
 TIMER_OBJ = $(BUILD_DIR)/timer.o
@@ -148,9 +145,9 @@ VIDEO_OBJ = $(BUILD_DIR)/video.o
 VCTABLE_OBJ = $(BUILD_DIR)/vctable.o
 I2C_OBJ = $(BUILD_DIR)/i2c.o
 
-# El orden importa: el BSS de monitor.o y sdcard.o va delante del de microfs.o,
-# y la tabla de MicroFS tiene que quedar en $0254 (monitor.s lo comprueba).
-OBJS = $(STARTUP_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
+# El orden importa: el BSS de monitor.o y sdcard.o va delante del de fat.o,
+# y la tabla de archivos tiene que quedar en $0254 (monitor.s lo comprueba).
+OBJS = $(STARTUP_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(FAT_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
 
 # ============================================
 # TARGET PRINCIPAL
@@ -207,12 +204,8 @@ $(SPI_OBJ): $(SPI_DIR)/spi.s | $(DIRSTAMP)
 $(SDCARD_OBJ): $(SRC_DIR)/sdcard.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
-# MicroFS
-$(MICROFS_OBJ): $(MICROFS_DIR)/microfs.c $(SDCARD_DIR)/sdcard.h | $(DIRSTAMP)
-	$(CC65) $(CFLAGS) -I$(SDCARD_DIR) -o $(BUILD_DIR)/microfs.s $<
-	$(CA65) -t none -o $@ $(BUILD_DIR)/microfs.s
-
-$(MICROFS_ASM_OBJ): $(MICROFS_DIR)/microfs_asm.s | $(DIRSTAMP)
+# FAT16/FAT32 (misma API que MicroFS)
+$(FAT_OBJ): $(SRC_DIR)/fat.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # XMODEM

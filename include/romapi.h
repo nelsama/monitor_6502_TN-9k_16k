@@ -142,7 +142,11 @@
 #define ROMAPI_SD_IS_READY      0xBF78
 #define ROMAPI_SD_GET_TYPE      0xBF7B
 
-/* --- MicroFS (Sistema de archivos) --- */
+/* --- Archivos ---
+ * Desde la v3.0.0 son FAT16/FAT32 (solo el directorio raiz, nombres 8.3,
+ * hasta 65535 bytes por archivo). Conservan los nombres mfs_* de MicroFS y
+ * el mismo comportamiento: create reserva el tamaño y deja el archivo
+ * abierto, write no agranda el archivo, list da los primeros 16. */
 #define ROMAPI_MFS_MOUNT        0xBF03
 #define ROMAPI_MFS_OPEN         0xBF06
 #define ROMAPI_MFS_READ         0xBF09    /* [ZP] usa $F0-$F3 */
@@ -237,7 +241,7 @@
 #define rom_sd_is_ready()       (((uint8_t (*)(void))ROMAPI_SD_IS_READY)())
 #define rom_sd_get_type()       (((uint8_t (*)(void))ROMAPI_SD_GET_TYPE)())
 
-/* --- MicroFS (fastcall) --- */
+/* --- Archivos (fastcall) --- */
 #define rom_mfs_mount()         (((uint8_t (*)(void))ROMAPI_MFS_MOUNT)())
 #define rom_mfs_seek(offset)    (((uint8_t (*)(uint16_t))ROMAPI_MFS_SEEK)(offset))
 #define rom_mfs_open(name)      \
@@ -393,10 +397,10 @@ typedef struct {
 #define SD_ERROR_READ       0x04
 #define SD_ERROR_WRITE      0x05
 
-/* MicroFS */
+/* Archivos (mfs_*) */
 #define MFS_OK              0
 #define MFS_ERR_DISK        1
-#define MFS_ERR_NOFS        2
+#define MFS_ERR_NOFS        2   /* la SD no tiene FAT16/FAT32 */
 #define MFS_ERR_NOTFOUND    3
 #define MFS_ERR_FULL        4
 #define MFS_ERR_EXISTS      5
