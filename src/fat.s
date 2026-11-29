@@ -16,6 +16,7 @@
 ;   uint8_t  fat_cd(const char *path);      uint8_t  fat_mkdir(const char *name);
 ;   uint8_t  fat_rmdir(const char *name);   const char *fat_cwd(void);
 ;   uint8_t  fat_dirlist(uint8_t index, mfs_fileinfo_t *info);
+;   uint8_t  fat_readdir(void);             ($F0 = buf, $F2 = primera, $F4 = max; v3.2.0)
 ; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 NOTFOUND, 4 FULL, 5 EXISTS, 6 NOTEMPTY.
 ;
 ; Formato en la SD:
@@ -58,7 +59,7 @@
         .export _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .export _mfs_read, _mfs_read_ext, _mfs_write, _mfs_delete
         .export _mfs_list, _mfs_get_size, _mfs_seek
-        .export _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
+        .export _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
         .export _filetab, _secbuf, sd_lba, fat_type
         .import _sd_init, sd_rd, sd_wr, popa, popax
         .importzp ptr1, ptr2, tmp1, tmp2
@@ -153,6 +154,10 @@ path:   .res PATHMAX + 1            ; ruta de la carpeta actual ("/", "/JUEGOS")
 pbak:   .res PATHMAX + 1            ; fat_cd: ruta para volver si falla
 cbuf:   .res 13                     ; fat_cd: un nombre de la ruta
 cpos:   .res 1
+dvec:   .res 2                      ; scand llama a (dvec) con cada entrada visible si dvec+1 != 0
+rskip:  .res 2                      ; fat_readdir: entradas que faltan saltar
+rcnt:   .res 1                      ; fat_readdir: entradas copiadas
+rmax:   .res 1
 
         .segment "CODE"
 
@@ -817,10 +822,16 @@ scand:  jsr zft
         ldy #11
         lda (ptr1),y
         and #$0E                    ; oculto, sistema, volumen/LFN
-        bne @nx
+        beq :+
+        jmp @nx
+:
         lda (ptr1),y
         and #$10                    ; carpeta
         sta ed
+        lda dvec+1                  ; fat_readdir: visitar la entrada
+        beq @nv
+        jsr visit
+@nv:    lda ed
         beq @cmp
         lda dwant                   ; dirlist: ¿es la carpeta pedida?
         bmi @cmp
@@ -1510,6 +1521,104 @@ _fat_dirlist:
         sta (ptr2),y
         jmp r_ok
 @nf:    jmp r_nf
+
+; uint8_t fat_readdir(void) (v3.2.0): lee la carpeta actual de una vez.
+; Entrada en pagina cero: $F0-$F1 = buffer, $F2-$F3 = primera entrada que se
+; copia (0 = la primera), $F4 = cuantas como mucho (1-255).
+; Copia registros de 16 bytes, en el orden del disco, de archivos y carpetas
+; visibles (sin . y ..): nombre (12, terminado en 0), tamaño (2; 0 en las
+; carpetas), tipo (1: 0 = archivo, 1 = carpeta) y un 0.
+; A = registros copiados (0 si no hay mas o la SD no esta montada).
+_fat_readdir:
+        lda #0
+        sta rcnt
+        lda fs_ok
+        beq @r
+        lda $F0
+        sta dinfo
+        lda $F1
+        sta dinfo+1
+        lda $F2
+        sta rskip
+        lda $F3
+        sta rskip+1
+        lda $F4
+        sta rmax
+        lda #<rdvis
+        sta dvec
+        lda #>rdvis
+        sta dvec+1
+        lda #0
+        sta nm                      ; sin nombre que buscar
+        jsr scan
+        lda #0
+        sta dvec+1
+@r:     lda rcnt
+        ldx #0
+        rts
+
+; rdvis: visitante de fat_readdir. Entrada visible en dn (nombre), csz
+; (tamaño) y ed (carpeta).
+rdvis:  lda rskip
+        ora rskip+1
+        beq @c
+        lda rskip
+        bne :+
+        dec rskip+1
+:       dec rskip
+        rts
+@c:     lda rcnt
+        cmp rmax
+        bcs @r
+        lda dinfo
+        sta ptr2
+        lda dinfo+1
+        sta ptr2+1
+        ldy #11
+@n:     lda dn,y
+        sta (ptr2),y
+        dey
+        bpl @n
+        ldy #12
+        lda csz
+        sta (ptr2),y
+        iny
+        lda csz+1
+        sta (ptr2),y
+        iny
+        lda ed
+        beq :+
+        lda #1
+:       sta (ptr2),y
+        iny
+        lda #0
+        sta (ptr2),y
+        lda dinfo
+        clc
+        adc #16
+        sta dinfo
+        bcc :+
+        inc dinfo+1
+:       inc rcnt
+@r:     rts
+
+; visit: llama a (dvec) con la entrada ptr1 ya preparada en dn, csz y ed.
+; Conserva ptr1.
+visit:  lda ptr1
+        pha
+        lda ptr1+1
+        pha
+        jsr fmtn
+        jsr gsz
+        sta csz
+        stx csz+1
+        jsr @call
+        pla
+        sta ptr1+1
+        pla
+        sta ptr1
+        rts
+@call:  jmp (dvec)
 
 ; void mfs_close(void)
 _mfs_close:

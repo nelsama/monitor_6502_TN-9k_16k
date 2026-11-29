@@ -23,7 +23,7 @@
         .import _sd_init, _sd_get_type
         .import _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .import _mfs_delete, _mfs_read, _mfs_write, _mfs_list, _mfs_get_size
-        .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
+        .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
         .import _xmodem_receive, _soft_reset
         .import pushax, pusha, popax
         .import _filetab, fat_type
@@ -1322,62 +1322,101 @@ sd_list:
         rts
 @go:    jsr print
         .byte "Archivos:", 13, 10, 0
-        lda #0                      ; primero las carpetas
+        lda #0                      ; V0 = archivos listados
         sta V0
-@dl:    lda V0
-        jsr pusha
-        lda #<ibuf
-        ldx #>ibuf
-        jsr _fat_dirlist
+        sta V0+1
+        lda #1                      ; A0 = tipo que se lista: 1 carpetas, 0 archivos
+        sta A0
+@pass:  lda #0                      ; L0 = primera entrada del bloque
+        sta L0
+        sta L0+1
+@blk:   lda #<ibuf                  ; fat_readdir: 4 registros de 16 bytes en ibuf
+        sta $F0
+        lda #>ibuf
+        sta $F1
+        lda L0
+        sta $F2
+        lda L0+1
+        sta $F3
+        lda #4
+        sta $F4
+        jsr _fat_readdir
+        sta A0+1                    ; A0+1 = registros leidos
         cmp #0
-        bne @df
+        bne :+
+        jmp @endp
+:       lda #0                      ; ptr3 = desplazamiento del registro
+        sta ptr3
+@rec:   ldx ptr3
+        lda ibuf+14,x
+        cmp A0
+        bne @skip
         jsr print
         .byte "  ", 0
-        lda #<ibuf
+        lda ptr3
+        clc
+        adc #<ibuf
         ldx #>ibuf
-        jsr _uart_puts
+        bcc :+
+        inx
+:       jsr _uart_puts
+        lda A0
+        beq @file
         jsr print
         .byte "  <DIR>", 13, 10, 0
-        inc V0
-        bpl @dl
-@df:    lda #0
-        sta V0                      ; indice
-        sta V0+1                    ; cuantos
-@l:     lda V0
-        jsr pusha
-        lda #<ibuf                  ; mfs_fileinfo_t en ibuf
-        ldx #>ibuf
-        jsr _mfs_list
-        cmp #0
-        bne @next
-        jsr print
+        jmp @skip
+@file:  jsr print
         .byte "  ", 0
-        lda #<ibuf
-        ldx #>ibuf
-        jsr _uart_puts
-        jsr print
-        .byte "  ", 0
-        lda ibuf+12                 ; size
-        ldx ibuf+13
+        ldx ptr3
+        lda ibuf+13,x
+        pha
+        lda ibuf+12,x
+        tay
+        pla
+        tax
+        tya
         jsr dec16
         jsr print
         .byte " bytes", 13, 10, 0
+        inc V0
+        bne @skip
         inc V0+1
-@next:  inc V0
-        lda V0
-        cmp #16
-        bne @l
-        lda V0+1
+@skip:  lda ptr3
+        clc
+        adc #16
+        sta ptr3
+        lsr a
+        lsr a
+        lsr a
+        lsr a
+        cmp A0+1
+        bne @rec
+        lda L0                      ; siguiente bloque
+        clc
+        adc A0+1
+        sta L0
+        bcc :+
+        inc L0+1
+:       lda A0+1
+        cmp #4
+        bne @endp
+        jmp @blk
+@endp:  lda A0
+        beq @fin
+        dec A0                      ; ahora los archivos
+        jmp @pass
+@fin:   lda V0
+        ora V0+1
         bne @tot
         jsr print
         .byte "  (vacio)", 13, 10, 0
 @tot:   jsr print
         .byte "Total: ", 0
-        lda V0+1
-        ldx #0
+        lda V0
+        ldx V0+1
         jsr dec16
         jsr print
-        .byte "/16 archivos", 13, 10, 0
+        .byte " archivos", 13, 10, 0
         rts
 
 ; ---------------------------------------------------------------------------

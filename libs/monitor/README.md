@@ -1,4 +1,4 @@
-# Monitor 6502 v3.1.0
+# Monitor 6502 v3.2.0
 
 > Desde la v2.9.2 el código está en [src/monitor.s](../../src/monitor.s), en
 > ensamblador. Esta carpeta solo conserva la documentación.
@@ -97,7 +97,7 @@ Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang
 Archivos:
   PROG.BIN  256 bytes
   DATA.DAT  1024 bytes
-Total: 2/16 archivos
+Total: 2 archivos
 ```
 
 ### Guardar programa a SD
@@ -123,7 +123,7 @@ Ejecutando en $0800...
 
 ## ROM API
 
-La ROM expone 45 funciones en `$BF00-$BF86` (SD, archivos FAT, UART, SPI, I2C, timer y XMODEM), 5 de carpetas en `$BF8E-$BF9A` (v3.1.0) y, desde la v2.8.0, 50 de vídeo en `$BE40-$BEFF`, para que los programas externos no tengan que incluir las librerías.
+La ROM expone 45 funciones en `$BF00-$BF86` (SD, archivos FAT, UART, SPI, I2C, timer y XMODEM), 6 de carpetas en `$BF8E-$BF9F` (v3.1.0 y v3.2.0) y, desde la v2.8.0, 50 de vídeo en `$BE40-$BEFF`, para que los programas externos no tengan que incluir las librerías.
 
 Ver [include/romapi.h](../../include/romapi.h) y el [README principal](../../README.md#rom-api).
 

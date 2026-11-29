@@ -33,7 +33,7 @@
 .import _mfs_seek
 .import _mfs_delete
 .import _mfs_format
-.import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
+.import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
 .import _uart_init
 .import _uart_putc
 .import _uart_getc
@@ -324,7 +324,7 @@ mfs_seek_entry:
 ; $BF87 - Magic number y versión
 romapi_magic:
     .byte "ROMAPI"      ; Magic: "ROMAPI"
-        .byte $31           ; Version v3.1 (major<<4 | minor): hay carpetas
+        .byte $32           ; Version v3.2 (major<<4 | minor): carpetas y fat_readdir
 
 ; ---------------------------------------------------------------------------
 ; CARPETAS (Base: $BF8E, v3.1.0)
@@ -348,6 +348,11 @@ fat_cwd_entry:
 ; $BF9A - fat_dirlist (ZP: $F4 = index, $F5-$F6 = info ptr)
 fat_dirlist_entry:
     JMP fat_dirlist_wrap
+
+; $BF9D - fat_readdir (ZP: $F0 = buf, $F2 = primera entrada, $F4 = maximo;
+;         retorna en A cuantas copio. v3.2.0)
+fat_readdir_entry:
+    JMP _fat_readdir
 
 ; ---------------------------------------------------------------------------
 ; WRAPPERS CON ZP FIJO - Para programas externos

@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.1.0 - Tang Nano 9K
+# Monitor 6502 v3.2.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -153,9 +153,11 @@ sin recompilar.
 - **Carpetas** (desde la v3.1.0): ver [Carpetas](#carpetas-v310).
 - **Tamaño máximo por archivo: 65.535 bytes**, como antes. Si un archivo del PC es
   más grande, se ve con ese tamaño y solo se leen esos bytes.
-- **`LS` muestra las carpetas y los primeros 16 archivos** de la carpeta actual
-  (la API lista hasta 16 archivos). `LOAD`, `CAT`, `DEL` y `SAVE` encuentran
-  cualquier archivo de la carpeta actual.
+- **`LS` muestra todas las carpetas y todos los archivos** de la carpeta actual
+  (desde la v3.2.0; antes, solo los 16 primeros archivos). `LOAD`, `CAT`, `DEL`
+  y `SAVE` encuentran cualquier archivo de la carpeta actual. En la ROM API,
+  `mfs_list` sigue dando los 16 primeros (por compatibilidad) y `fat_readdir`
+  los da todos.
 - **Nombres de 11 letras sin punto**: ocupan nombre y extensión, así que
   `ABCDEFGHBIN` es el archivo `ABCDEFGH.BIN` del PC. Los nombres 8.3 completos
   (12 caracteres con el punto) se listan así, sin punto, para que quepan en los
@@ -168,7 +170,7 @@ sin recompilar.
   copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
 
 ```
---- Monitor 6502 v3.1.0 ---
+--- Monitor 6502 v3.2.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -185,7 +187,7 @@ Listar, guardar y cargar archivos:
 Archivos:
   PACMAN.BIN  13955 bytes
   TETRIS.BIN  13626 bytes
-Total: 2/16 archivos
+Total: 2 archivos
 
 >SAVE MIPROG.BIN 0800 0100
 Guardando $0800-$08FF -> MIPROG.BIN
@@ -223,7 +225,7 @@ Guardando $2000-$20FF -> NIVEL.DAT
 Archivos:
   JUEGOS  <DIR>
   PACMAN.BIN  13955 bytes
-Total: 1/16 archivos
+Total: 1 archivos
 ```
 
 - **`CD`** acepta un nombre o una ruta: `CD JUEGOS`, `CD JUEGOS/NIVEL1`,
@@ -271,7 +273,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.1.0 ---
+   --- Monitor 6502 v3.2.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -502,6 +504,13 @@ Las funciones de archivos trabajan en la carpeta actual (desde la v3.1.0).
 | `$BF94` | `fat_rmdir(name)` | — | Borrar carpeta vacía: nombre en A/X. 6 = no está vacía |
 | `$BF97` | `fat_cwd()` | — | Devuelve en A/X un puntero a la ruta actual (`"/"`, `"/JUEGOS"`) |
 | `$BF9A` | `fat_dirlist` | [ZP] | Como `mfs_list`, pero da las subcarpetas: index (0-127) en $F4, info ptr en $F5-$F6 |
+| `$BF9D` | `fat_readdir` | [ZP] | **v3.2.0**. Lee la carpeta actual de una pasada: buffer en $F0-$F1, primera entrada en $F2-$F3, máximo (1-255) en $F4. Copia registros de 16 bytes (nombre 12, tamaño 2, tipo 1: 0 archivo / 1 carpeta, 0) y devuelve en A cuántos |
+
+`fat_readdir` existe si el byte de versión vale `$32` o más (`rom_has_readdir()`).
+Da archivos y carpetas en el orden del disco, sin el límite de 16 de `mfs_list`,
+y es mucho más rápido que pedirlos de uno en uno: cada llamada recorre la carpeta
+una sola vez. Para más de 255 entradas, se llama otra vez con la primera entrada
+en 255, 510...
 
 Códigos de error: 0 OK, 1 disco, 2 sin FAT, 3 no encontrado, 4 sin espacio (o
 ruta de más de 39 caracteres), 5 ya existe, 6 carpeta no vacía (nuevo).
@@ -782,6 +791,16 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.2.0 (2026-11-29)
+- **Feature**: ROM API `fat_readdir` (`$BF9D`): lee la carpeta actual entera de
+  una pasada (hasta 255 entradas por llamada), con archivos y carpetas. La usa
+  el launcher para listar más de 16 programas y entrar en carpetas.
+- **Change**: `LS` lista todos los archivos de la carpeta, no solo los 16
+  primeros (`Total: N archivos`).
+- **Change**: El byte de versión de `$BF8D` pasa de `$31` a `$32`. La ROM queda
+  con 2.048 bytes libres; las variables llegan hasta `$0769`.
+- **Probado** en la placa (Tang Nano 9K) y en el emulador, con el launcher.
 
 ### v3.1.0 (2026-11-29)
 - **Feature**: **Carpetas**. Comandos `CD` (con rutas: `CD /JUEGOS/NIVEL1`,

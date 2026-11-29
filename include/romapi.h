@@ -5,8 +5,8 @@
  * Los programas standalone pueden llamar estas funciones sin incluir
  * las librerias, ahorrando espacio en RAM.
  * 
- * JUMP TABLE: $BF00 - $BF86 (45 funciones) y $BF8E - $BF9C (5, carpetas)
- * MAGIC:      $BF87 - "ROMAPI" + version (7 bytes; version $31 = v3.1.0+)
+ * JUMP TABLE: $BF00 - $BF86 (45 funciones) y $BF8E - $BF9F (6, carpetas)
+ * MAGIC:      $BF87 - "ROMAPI" + version (7 bytes; $31 = v3.1.0, $32 = v3.2.0)
  * VIDEO:      $BE40 - "VC" + tabla de 50 funciones (v2.8.0+, ver seccion 4)
  * 
  * 
@@ -75,9 +75,11 @@
  * $BF94     fat_rmdir(name)    fastcall  name en AX (carpeta vacia)
  * $BF97     fat_cwd()          fastcall  retorna puntero a la ruta en AX
  * $BF9A     fat_dirlist        [ZP]      $F4=index, $F5=info ptr
+ * $BF9D     fat_readdir        [ZP]      $F0=buf, $F2=primera, $F4=max (v3.2.0)
  *
  * NOTA: las carpetas ($BF8E-$BF9A) existen desde v3.1.0: comprobar que el
- *       byte de version ($BF8D) es $31 o mayor antes de llamarlas.
+ *       byte de version ($BF8D) es $31 o mayor antes de llamarlas;
+ *       fat_readdir ($BF9D) existe desde v3.2.0 (byte de version $32).
  * NOTA: i2c_start ($BF60), i2c_write ($BF6C) e i2c_read ($BF6F) leen
  *       parametros del stack CC65 del MONITOR (puntero en $0E) y no tienen
  *       wrapper ZP: no funcionan desde un programa con su propio stack, ni
@@ -105,7 +107,8 @@
  * (ptr1 = $16, ptr2 = $18, tmp1 = $1E, sreg = $10...). En concreto:
  *
  *   uart_puts ($BF1E) escribe ptr1 y ptr1+1.  <- CUIDADO
- *   mfs_read ($BF09), mfs_read_ext ($BF27) usan $F0-$F3.
+ *   mfs_read ($BF09), mfs_read_ext ($BF27) usan $F0-$F3; fat_readdir
+ *   ($BF9D) usa $F0-$F4 y fat_dirlist ($BF9A) $F4-$F6.
  *   mfs_list ($BF12), mfs_create ($BF3C), mfs_write ($BF3F),
  *   mfs_load_file ($BF7E), mfs_load_run ($BF81),
  *   sd_read_sector ($BF72), sd_write_sector ($BF75)
@@ -206,7 +209,7 @@
 /* --- Identificador ROM API --- */
 #define ROMAPI_MAGIC_ADDR       0xBF87
 #define ROMAPI_MAGIC            "ROMAPI"
-#define ROMAPI_VERSION_ADDR     0xBF8D    /* $31 = v3.1 (carpetas) */
+#define ROMAPI_VERSION_ADDR     0xBF8D    /* $31 = v3.1 (carpetas), $32 = v3.2 (fat_readdir) */
 
 /* --- Carpetas (v3.1.0+) --- */
 #define ROMAPI_FAT_CD           0xBF8E
@@ -214,6 +217,7 @@
 #define ROMAPI_FAT_RMDIR        0xBF94
 #define ROMAPI_FAT_CWD          0xBF97
 #define ROMAPI_FAT_DIRLIST      0xBF9A    /* [ZP] usa $F4-$F6 */
+#define ROMAPI_FAT_READDIR      0xBF9D    /* [ZP] usa $F0-$F4, v3.2.0+ */
 
 /* --- Carga y ejecución desde SD --- */
 #define ROMAPI_MFS_LOAD_FILE    0xBF7E
@@ -275,6 +279,7 @@
  *     caracteres (si no, MFS_ERR_FULL). rmdir solo borra carpetas vacias
  *     (si no, MFS_ERR_NOTEMPTY). --- */
 #define rom_has_dirs()          (*(volatile uint8_t*)ROMAPI_VERSION_ADDR >= 0x31)
+#define rom_has_readdir()       (*(volatile uint8_t*)ROMAPI_VERSION_ADDR >= 0x32)
 #define rom_fat_cd(path)        (((uint8_t (*)(const char*))ROMAPI_FAT_CD)(path))
 #define rom_fat_mkdir(name)     (((uint8_t (*)(const char*))ROMAPI_FAT_MKDIR)(name))
 #define rom_fat_rmdir(name)     (((uint8_t (*)(const char*))ROMAPI_FAT_RMDIR)(name))
@@ -367,6 +372,28 @@ typedef struct {
     (*(volatile uint8_t*)0xF4 = (index), \
      *(volatile uint16_t*)0xF5 = (uint16_t)(info), \
      ((uint8_t (*)(void))ROMAPI_FAT_DIRLIST)())
+
+/* fat_readdir (v3.2.0+):  $F0-$F1 = buffer,  $F2-$F3 = primera entrada
+ * (0 = la primera),  $F4 = cuantas como mucho (1-255).
+ * Lee la carpeta actual de una sola pasada: copia archivos y carpetas
+ * visibles (sin . y ..), en el orden del disco, como registros
+ * rom_fat_dirent_t, y retorna cuantos copio (0 = no hay mas). Mucho mas
+ * rapido que pedir las entradas de una en una; sin el limite de 16 de
+ * mfs_list. Para mas de 255, llamar otra vez con primera = 255, 510... */
+typedef struct {
+    char     name[12];      /* terminado en 0 */
+    uint16_t size;          /* 0 en las carpetas */
+    uint8_t  type;          /* FAT_TYPE_FILE o FAT_TYPE_DIR */
+    uint8_t  reserved;      /* 0 */
+} rom_fat_dirent_t;
+#define FAT_TYPE_FILE   0
+#define FAT_TYPE_DIR    1
+
+#define rom_fat_readdir_via_zp(buf, first, max) \
+    (*(volatile uint16_t*)0xF0 = (uint16_t)(buf), \
+     *(volatile uint16_t*)0xF2 = (first), \
+     *(volatile uint8_t*)0xF4 = (max), \
+     ((uint8_t (*)(void))ROMAPI_FAT_READDIR)())
 
 /* mfs_create:  $F4-$F5 = name ptr,  $F6-$F7 = size */
 #define rom_mfs_create_via_zp(name, size) \
