@@ -1,5 +1,9 @@
 # Bug: `mfs_streq` distingue mayúsculas, los nombres 8.3 no deberían
 
+> **Histórico.** Desde la v3.0.0 el monitor usa FAT16/FAT32 (`src/fat.s`), que
+> compara los nombres sin distinguir mayúsculas. Este informe solo vale para
+> MicroFS (v2.9.2 y anteriores).
+
 Estado: **reproducido y con parche probado** (pendiente de integrar en la librería)
 Fecha: 2026-10-21
 Reportado desde: `monitor_6502_TN-9k_16k` (monitor v2.6.3)
