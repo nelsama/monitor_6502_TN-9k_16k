@@ -12,17 +12,27 @@
 ;   uint8_t  mfs_delete(const char *name);  uint16_t mfs_get_size(void);
 ;   uint8_t  mfs_list(uint8_t index, mfs_fileinfo_t *info);
 ;   uint8_t  mfs_seek(uint16_t offset);
-; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 NOTFOUND, 4 FULL, 5 EXISTS.
+; Carpetas (v3.1.0):
+;   uint8_t  fat_cd(const char *path);      uint8_t  fat_mkdir(const char *name);
+;   uint8_t  fat_rmdir(const char *name);   const char *fat_cwd(void);
+;   uint8_t  fat_dirlist(uint8_t index, mfs_fileinfo_t *info);
+; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 NOTFOUND, 4 FULL, 5 EXISTS, 6 NOTEMPTY.
 ;
 ; Formato en la SD:
 ;   - FAT16 o FAT32, en la primera particion del MBR o sin MBR (superfloppy).
-;   - Solo el directorio raiz y nombres 8.3. "JUEGO.DAT" se busca como
-;     "JUEGO   DAT" sin distinguir mayusculas. Un nombre de 11 letras sin
-;     punto ocupa nombre y extension: "ABCDEFGHDAT" es "ABCDEFGH.DAT".
+;   - Nombres 8.3. "JUEGO.DAT" se busca como "JUEGO   DAT" sin distinguir
+;     mayusculas. Un nombre de 11 letras sin punto ocupa nombre y extension:
+;     "ABCDEFGHDAT" es "ABCDEFGH.DAT".
 ;   - Archivos de hasta 65535 bytes (como MicroFS). Si un archivo del PC es
 ;     mas grande, se ve con tamaño 65535 y solo se leen esos bytes.
-;   - Se ignoran directorios, volumen, nombres largos y archivos ocultos o de
+;   - Se ignoran volumen, nombres largos y archivos o carpetas ocultos o de
 ;     sistema. Los nombres largos del PC se ven con su nombre corto (~1).
+;
+; Carpetas: todas las funciones mfs_* trabajan en la carpeta actual (al
+; montar una tarjeta nueva, el raiz). fat_cd acepta rutas ("/JUEGOS/NIVEL",
+; "..") y si falla no cambia de carpeta. Las carpetas no van en la tabla ni
+; en list: se recorren con fat_dirlist. Una subcarpeta (o el raiz de FAT32)
+; que se llena crece un cluster; el raiz de FAT16 tiene tamaño fijo.
 ;
 ; Igual que MicroFS:
 ;   - create reserva el tamaño completo, llena de ceros, falla con EXISTS si
@@ -30,8 +40,8 @@
 ;   - read y write trabajan solo dentro del tamaño (write no lo agranda).
 ;   - list(0-15) lee una tabla en RAM ($0254, la misma direccion y formato
 ;     que MicroFS: assembler_4mon la lee directamente). Contiene los primeros
-;     16 archivos del directorio raiz; open, create y delete buscan en todo
-;     el directorio.
+;     16 archivos de la carpeta actual; open, create y delete buscan en toda
+;     la carpeta.
 ;   - format deja la SD vacia. Si ya tiene FAT, conserva el formato (borra
 ;     las FAT y el directorio raiz). Si no, crea un MBR con una particion
 ;     FAT16 de 8 MB en el sector 2048
@@ -48,12 +58,14 @@
         .export _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .export _mfs_read, _mfs_read_ext, _mfs_write, _mfs_delete
         .export _mfs_list, _mfs_get_size, _mfs_seek
+        .export _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
         .export _filetab, _secbuf, sd_lba, fat_type
         .import _sd_init, sd_rd, sd_wr, popa, popax
         .importzp ptr1, ptr2, tmp1, tmp2
 
 FILES   = _filetab + 16             ; tabla de archivos: 16 x 32 bytes
 DATE    = (46 << 9) | (1 << 5) | 1  ; 2026-01-01, fecha de los archivos nuevos
+PATHMAX = 39                        ; largo maximo de la ruta (sin el 0)
 
 ; Variables de 32 bits: desplazamientos dentro de V
 LBA     = 0                         ; sector para la SD (sd_lba)
@@ -75,8 +87,13 @@ FDL     = 60                        ; sector de la entrada encontrada
 FRL     = 64                        ; sector de la primera entrada libre
 T       = 68                        ; temporal de fatpos
 PCL     = 72                        ; cluster anterior al reservar
-DCL     = 76                        ; FAT32: cluster del raiz que se recorre
+DCL     = 76                        ; cluster de la carpeta que se recorre
 NX      = 80                        ; siguiente cluster al liberar
+CWD     = 84                        ; carpeta actual (0 = raiz)
+SCL     = 88                        ; carpeta que recorre scand (0 = raiz)
+DLAST   = 92                        ; ultimo cluster de la carpeta recorrida
+SFDL    = 96                        ; copias para rmdir y mount
+SFST    = 100
 
         .segment "BSS"
 ; 13 bytes antes de la tabla: _filetab tiene que quedar en $0254.
@@ -89,7 +106,7 @@ rem:    .res 2                      ; f_size - f_pos
 ch:     .res 1                      ; bytes de este trozo (1-255)
 _filetab: .res 512
 _secbuf:  .res 512
-V:      .res 84
+V:      .res 104
 sd_lba = V + LBA
 c_dirty: .res 1
 c_fat:  .res 1                      ; secbuf tiene un sector de la FAT
@@ -124,6 +141,18 @@ cs:     .res 1                      ; mayusculas/minusculas del nombre
 ncase:  .res 1                      ; byte 12 de la entrada (minusculas NT)
 nm:     .res 11                     ; nombre 8.3 que se busca
 dn:     .res 12                     ; nombre para mostrar
+cmode:  .res 1                      ; scand: 1 = carpeta en cadena de clusters
+ed:     .res 1                      ; scand: la entrada es una carpeta
+dfnd:   .res 1                      ; scand encontro una carpeta con el nombre
+dcnt:   .res 1                      ; scand: la carpeta tiene entradas
+dwant:  .res 1                      ; scand: carpeta que pide dirlist ($FF = ninguna)
+isdir:  .res 1                      ; create: crear una carpeta
+sfdi:   .res 1
+dinfo:  .res 2                      ; dirlist: buffer del llamador
+path:   .res PATHMAX + 1            ; ruta de la carpeta actual ("/", "/JUEGOS")
+pbak:   .res PATHMAX + 1            ; fat_cd: ruta para volver si falla
+cbuf:   .res 13                     ; fat_cd: un nombre de la ruta
+cpos:   .res 1
 
         .segment "CODE"
 
@@ -623,11 +652,35 @@ lc:     pha
 ; addsh: añade la entrada (ptr1) a la tabla, si cabe
 addsh:  lda nsh
         cmp #16
-        bcc :+
-        jmp @r
-:
+        bcs @r
         inc nsh
-        ldy #12
+        jsr fmtn
+        lda shp
+        sta ptr2
+        lda shp+1
+        sta ptr2+1
+        ldy #11
+@c:     lda dn,y
+        sta (ptr2),y
+        dey
+        bpl @c
+        jsr gsz
+        ldy #14
+        sta (ptr2),y
+        iny
+        txa
+        sta (ptr2),y
+        lda shp
+        clc
+        adc #32
+        sta shp
+        bcc @r
+        inc shp+1
+@r:     rts
+
+; fmtn: nombre de la entrada (ptr1) para mostrar, en dn terminado en 0
+; ("JUEGO.BIN"; un 8+3 completo va sin punto: "ABCDEFGHBIN")
+fmtn:   ldy #12
         lda (ptr1),y
         sta tmp2
         lda #$08
@@ -672,34 +725,23 @@ addsh:  lda nsh
         dex
 @n:     lda #0
         sta dn,x
-        lda shp
-        sta ptr2
-        lda shp+1
-        sta ptr2+1
-        ldy #11
-@c:     lda dn,y
-        sta (ptr2),y
-        dey
-        bpl @c
-        jsr gsz
-        ldy #14
-        sta (ptr2),y
-        iny
-        txa
-        sta (ptr2),y
-        lda shp
-        clc
-        adc #32
-        sta shp
-        bcc @r
-        inc shp+1
-@r:     rts
+        rts
 
 ; ===========================================================================
-; scan: recorre el directorio raiz. Rehace la tabla, busca nm (found, FDL,
-; fdi, FST, fsz) y la primera entrada libre (frf, FRL, fri). C = 1 si error.
+; scan: recorre la carpeta actual. Rehace la tabla, busca nm (archivo:
+; found; carpeta: dfnd; en los dos casos FDL, fdi, FST, fsz) y la primera
+; entrada libre (frf, FRL, fri). C = 1 si error.
+; scand: igual, pero recorre la carpeta SCL y con dwant ya puesto (dirlist
+; pide la carpeta numero dwant: queda en dn y dwant pasa a $FF).
+; Al terminar, dcnt != 0 si la carpeta tiene entradas (sin contar . y ..) y
+; DLAST es su ultimo cluster.
 ; ===========================================================================
-scan:   jsr zft
+scan:   lda #$FF
+        sta dwant
+        ldx #SCL
+        ldy #CWD
+        jsr mov4
+scand:  jsr zft
         lda #<FILES
         sta shp
         lda #>FILES
@@ -707,10 +749,28 @@ scan:   jsr zft
         lda #0
         sta nsh
         sta found
+        sta dfnd
+        sta dcnt
         sta frf
         sta dsc
+        ldx #DLAST
+        jsr clr4
+        lda #1
+        sta cmode
+        ldx #DCL                    ; una subcarpeta: su cadena de clusters
+        ldy #SCL
+        jsr mov4
+        lda V+SCL
+        ora V+SCL+1
+        ora V+SCL+2
+        ora V+SCL+3
+        bne @sec
         lda ftype
-        bne @i32
+        beq @i16
+        ldy #ROOT                   ; raiz de FAT32: tambien una cadena
+        jsr mov4
+        jmp @sec
+@i16:   sta cmode                   ; raiz de FAT16: sectores seguidos
         ldx #DLBA
         ldy #ROOT
         jsr mov4
@@ -718,11 +778,7 @@ scan:   jsr zft
         sta dleft
         lda rsec+1
         sta dleft+1
-        jmp @sec
-@i32:   ldx #DCL
-        ldy #ROOT
-        jsr mov4
-@sec:   lda ftype
+@sec:   lda cmode
         bne @s32
         ldx #LBA
         ldy #DLBA
@@ -746,24 +802,46 @@ scan:   jsr zft
         jsr entp
         ldy #0
         lda (ptr1),y
-        bne :+                   ; fin del directorio
+        bne :+                      ; fin del directorio
         jmp @last
 :
         cmp #$E5
-        beq @free
+        bne :+
+        jmp @free
+:
+        cmp #'.'                    ; . y ..
+        bne :+
+        jmp @nx
+:
+        sta dcnt
         ldy #11
         lda (ptr1),y
-        and #$1E                    ; oculto, sistema, volumen/LFN, directorio
+        and #$0E                    ; oculto, sistema, volumen/LFN
         bne @nx
-        ldy #10
+        lda (ptr1),y
+        and #$10                    ; carpeta
+        sta ed
+        beq @cmp
+        lda dwant                   ; dirlist: ¿es la carpeta pedida?
+        bmi @cmp
+        beq @take
+        dec dwant
+        jmp @cmp
+@take:  jsr fmtn
+        lda #$FF
+        sta dwant
+@cmp:   ldy #10
 @m:     lda (ptr1),y
         cmp nm,y
         bne @add
         dey
         bpl @m
-        lda #1                      ; encontrado
-        sta found
-        ldx #FDL
+        lda ed                      ; encontrado
+        bne @isd
+        inc found
+        bne @fnd
+@isd:   inc dfnd
+@fnd:   ldx #FDL
         ldy #LBA
         jsr mov4
         lda ei
@@ -787,14 +865,18 @@ scan:   jsr zft
 @sz:    jsr gsz
         sta fsz
         stx fsz+1
-@add:   jsr addsh
+@add:   lda ed                      ; las carpetas no van a la tabla
+        bne @nx
+        jsr addsh
         jmp @nx
 @free:  jsr setfr
 @nx:    inc ei
         lda ei
         cmp #16
-        bne @ent
-        lda ftype                   ; siguiente sector
+        beq :+
+        jmp @ent
+:
+        lda cmode                   ; siguiente sector
         bne @n32
         ldx #DLBA
         jsr inc4
@@ -813,8 +895,10 @@ scan:   jsr zft
         jmp @sec
 @nc:    lda #0
         sta dsc
-        ldx #CL
+        ldx #DLAST
         ldy #DCL
+        jsr mov4
+        ldx #CL
         jsr mov4
         jsr fat_get
         bcs @r
@@ -1038,24 +1122,394 @@ r_nf:   lda #3
 r_full: lda #4
         .byte $2C
 r_ex:   lda #5
+        .byte $2C
+r_ne:   lda #6
         ldx #0
         rts
 
 ; uint8_t mfs_mount(void)
+; Si la tarjeta es la misma (misma geometria) sigue en la carpeta actual: un
+; programa que llama a mfs_mount al empezar sigue viendo la carpeta desde la
+; que se cargo. Si no, vuelve al raiz.
 _mfs_mount:
         jsr _mfs_close
+        lda fs_ok
+        sta ci
+        ldx #SFDL
+        ldy #DATA
+        jsr mov4
+        ldx #SFST
+        ldy #NCLUS
+        jsr mov4
         jsr probe
         cmp #0
         bne r_bad
+        lda ci
+        beq @root
+        ldx #SFDL
+        ldy #DATA
+        jsr cmp4
+        bne @root
+        ldx #SFST
+        ldy #NCLUS
+        jsr cmp4
+        beq @keep
+@root:  jsr cdroot
+@keep:  lda #0
         sta nm                      ; sin nombre que buscar
         jsr scan
         bcs r_dsk
         bcc r_ok
 r_bad:  pha                         ; sin FS: tabla vacia
+        jsr cdroot
         jsr zft
         pla
         ldx #0
         rts
+
+; cdroot: carpeta actual = raiz
+cdroot: ldx #CWD
+        jsr clr4
+        lda #'/'
+        sta path
+        lda #0
+        sta path+1
+        rts
+
+; ===========================================================================
+; Carpetas
+; ===========================================================================
+; const char *fat_cwd(void): ruta de la carpeta actual ("/", "/JUEGOS/NIVEL")
+_fat_cwd:
+        lda #<path
+        ldx #>path
+        rts
+
+; uint8_t fat_cd(const char *path): cambia de carpeta. Acepta rutas:
+; "JUEGOS", "JUEGOS/NIVEL", "/JUEGOS" (desde el raiz), "..", "../OTRA", "/".
+; Sirven '/' y '\'. Si algo falla, la carpeta actual no cambia.
+; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 NOTFOUND, 4 FULL (ruta de mas de 39).
+_fat_cd:
+        sta dinfo
+        stx dinfo+1
+        jsr _mfs_close
+        lda fs_ok
+        bne :+
+        jmp r_nofs
+:
+        ldx #SFDL                   ; guardar carpeta y ruta por si falla
+        ldy #CWD
+        jsr mov4
+        ldx #PATHMAX
+@bk:    lda path,x
+        sta pbak,x
+        dex
+        bpl @bk
+        ldy #0
+        jsr cdch
+        cmp #'/'
+        beq @r0
+        cmp #'\'
+        bne @comp
+@r0:    jsr cdroot
+        iny
+@comp:  ldx #0                      ; cbuf = siguiente nombre de la ruta
+@cc:    jsr cdch
+        beq @ce
+        cmp #'/'
+        beq @ce
+        cmp #'\'
+        beq @ce
+        cpx #12
+        bcs @sk
+        sta cbuf,x
+        inx
+@sk:    iny
+        bne @cc
+@ce:    lda #0
+        sta cbuf,x
+        sty cpos
+        txa
+        beq @nxt                    ; "//" o "/" al final
+        lda #<cbuf
+        ldx #>cbuf
+        jsr cd1
+        cmp #0
+        bne @fail
+@nxt:   ldy cpos
+        jsr cdch
+        beq @ok
+        iny
+        bne @comp
+@ok:    jsr scan
+        bcc :+
+        jmp r_dsk
+:
+        jmp r_ok
+@fail:  pha                         ; volver a donde estaba
+        ldx #CWD
+        ldy #SFDL
+        jsr mov4
+        ldx #PATHMAX
+@rs:    lda pbak,x
+        sta path,x
+        dex
+        bpl @rs
+        jsr scan
+        pla
+        ldx #0
+        rts
+
+; cdch: A = caracter Y de la ruta de fat_cd (Z = 1 si es el final)
+cdch:   lda dinfo
+        sta ptr2
+        lda dinfo+1
+        sta ptr2+1
+        lda (ptr2),y
+        rts
+
+; cd1: entra en la carpeta A/X (un nombre, "." o "..") de la actual.
+; A = codigo. No rehace la tabla.
+cd1:    sta ptr2
+        stx ptr2+1
+        ldy #0
+        lda (ptr2),y
+        cmp #'.'
+        bne @name
+        iny
+        lda (ptr2),y
+        bne :+
+        jmp r_ok                    ; "."
+:
+        cmp #'.'
+        bne @name
+        iny
+        lda (ptr2),y
+        bne @name
+        jmp @up
+@name:  lda ptr2
+        ldx ptr2+1
+        jsr mkname
+        bcs :+
+        jmp r_nf
+:
+        jsr scan
+        bcc :+
+        jmp r_dsk
+:
+        lda dfnd
+        bne :+
+        jmp r_nf
+:
+        ldx #LBA                    ; nombre para la ruta
+        ldy #FDL
+        jsr mov4
+        jsr load
+        bcc :+
+        jmp r_dsk
+:
+        lda fdi
+        jsr entp
+        jsr fmtn                    ; X = largo
+        ldy #0                      ; Y = largo de la ruta
+@ln:    lda path,y
+        beq @lz
+        iny
+        bne @ln
+@lz:    cpy #2                      ; "/" + nombre o ruta + "/" + nombre
+        bcc :+
+        inx
+:
+        stx tmp1
+        tya
+        clc
+        adc tmp1
+        cmp #PATHMAX+1
+        bcc :+
+        jmp r_full
+:
+        cpy #2
+        bcc @cp
+        lda #'/'
+        sta path,y
+        iny
+@cp:    ldx #0
+@c:     lda dn,x
+        sta path,y
+        beq @set
+        inx
+        iny
+        bne @c
+@set:   ldx #CWD
+        ldy #FST
+        jsr mov4
+        jmp @fix
+@up:    lda V+CWD                   ; "..": en el raiz no hace nada
+        ora V+CWD+1
+        ora V+CWD+2
+        ora V+CWD+3
+        bne :+
+        jmp r_ok
+:
+        ldy #CWD                    ; la entrada ".." de la carpeta
+        jsr c2l
+        jsr load
+        bcc :+
+        jmp r_dsk
+:
+        ldx #1
+@pp:    lda _secbuf+58,x
+        sta V+CWD,x
+        lda _secbuf+52,x
+        sta V+CWD+2,x
+        dex
+        bpl @pp
+        lda ftype
+        bne :+
+        sta V+CWD+2                 ; FAT16: solo 16 bits
+        sta V+CWD+3
+:
+        ldy #0                      ; quitar el ultimo nombre de la ruta
+        ldx #1
+@sl:    lda path,y
+        beq @cut
+        cmp #'/'
+        bne :+
+        tya
+        tax
+        bne :+
+        inx                         ; el '/' del principio se queda
+:
+        iny
+        bne @sl
+@cut:   lda #0
+        sta path,x
+@fix:   lda ftype                   ; FAT32: el cluster del raiz es el raiz
+        beq @ok
+        ldx #CWD
+        ldy #ROOT
+        jsr cmp4
+        bne @ok
+        jsr clr4
+@ok:    jmp r_ok
+
+; uint8_t fat_mkdir(const char *name): crea una carpeta vacia en la actual.
+; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 nombre no valido, 4 FULL, 5 EXISTS.
+_fat_mkdir:
+        ldy #0
+        sty csz
+        sty csz+1
+        iny
+        sty isdir
+        jmp crt
+
+; uint8_t fat_rmdir(const char *name): borra una carpeta vacia de la actual.
+; Codigos: 0 OK, 1 DISK, 2 NOFS, 3 NOTFOUND, 6 NOTEMPTY.
+_fat_rmdir:
+        jsr mkname
+        php
+        jsr _mfs_close
+        plp
+        bcs :+
+        jmp r_nf
+:
+        lda fs_ok
+        bne :+
+        jmp r_nofs
+:
+        jsr scan
+        bcs @dsk
+        lda dfnd
+        bne :+
+        jmp r_nf
+:
+        ldx #SFDL                   ; guardar donde esta y su cluster
+        ldy #FDL
+        jsr mov4
+        ldx #SFST
+        ldy #FST
+        jsr mov4
+        lda fdi
+        sta sfdi
+        ldx #SCL                    ; ¿esta vacia?
+        jsr mov4
+        lda #$FF
+        sta dwant
+        jsr scand
+        bcs @dsk
+        lda dcnt
+        beq :+
+        jsr scan
+        jmp r_ne
+:
+        jsr fsinv
+        ldx #LBA
+        ldy #SFDL
+        jsr mov4
+        jsr load
+        bcs @dsk
+        lda sfdi
+        jsr entp
+        lda #$E5
+        ldy #0
+        sta (ptr1),y
+        lda #1
+        sta c_dirty
+        ldx #FST
+        ldy #SFST
+        jsr mov4
+        jsr freech
+        bcs @dsk
+        jsr flush
+        bcs @dsk
+        jsr scan
+        bcs @dsk
+        jmp r_ok
+@dsk:   jmp r_dsk
+
+; uint8_t fat_dirlist(uint8_t index, mfs_fileinfo_t *info): como mfs_list,
+; pero da la carpeta numero index (0-127) de la actual. info: nombre (12),
+; tamaño 0 (2), index (1). Codigos: 0 OK, 3 no hay mas carpetas.
+_fat_dirlist:
+        sta dinfo
+        stx dinfo+1
+        jsr popa
+        sta ci
+        sta dwant
+        cmp #128
+        bcs @nf
+        lda fs_ok
+        beq @nf
+        lda #0
+        sta nm                      ; sin nombre que buscar
+        ldx #SCL
+        ldy #CWD
+        jsr mov4
+        jsr scand
+        bcs @nf
+        lda dwant
+        bpl @nf
+        lda dinfo
+        sta ptr2
+        lda dinfo+1
+        sta ptr2+1
+        ldy #11
+@c:     lda dn,y
+        sta (ptr2),y
+        dey
+        bpl @c
+        ldy #11
+        lda #0
+        sta (ptr2),y
+        iny
+        sta (ptr2),y
+        iny
+        sta (ptr2),y
+        iny
+        lda ci
+        sta (ptr2),y
+        jmp r_ok
+@nf:    jmp r_nf
 
 ; void mfs_close(void)
 _mfs_close:
@@ -1075,13 +1529,21 @@ _mfs_open:
         php
         jsr _mfs_close
         plp
-        bcc r_nf
+        bcs :+
+        jmp r_nf
+:
         lda fs_ok
-        beq r_nf
+        bne :+
+        jmp r_nf
+:
         jsr scan
-        bcs r_dsk
+        bcc :+
+        jmp r_dsk
+:
         lda found
-        beq r_nf
+        bne :+
+        jmp r_nf
+:
 opened: lda fsz                     ; abre el archivo de la ultima busqueda
         sta f_size
         lda fsz+1
@@ -1103,7 +1565,9 @@ _mfs_delete:
         php
         jsr _mfs_close
         plp
-        bcc r_nf
+        bcs :+
+        jmp r_nf
+:
         lda fs_ok
         bne :+
         jmp r_nf
@@ -1140,8 +1604,10 @@ _mfs_delete:
 _mfs_create:
         sta csz
         stx csz+1
+        lda #0
+        sta isdir
         jsr popax
-        jsr mkname
+crt:    jsr mkname
         php
         jsr _mfs_close
         plp
@@ -1154,25 +1620,58 @@ _mfs_create:
         bcc :+
         jmp @dsk
 :
-        lda found
+        lda found                   ; ya hay un archivo o una carpeta asi
+        ora dfnd
         beq @nx
         jmp r_ex
-@nx:    lda frf
+@nx:    ldx #FST                    ; nada que deshacer si falla
+        jsr clr4
+        jsr fsinv
+        lda frf
         bne @sp
+        lda cmode                   ; carpeta llena: añadirle un cluster
+        bne :+
+        jmp r_full                  ; (el raiz de FAT16 no crece)
+:
+        ldx #DLAST
+        jsr valid
+        bcc :+
         jmp r_full
-@sp:    jsr fsinv
-        ldx #FST
+:
+        ldx #PCL
+        ldy #DLAST
+        jsr mov4
+        jsr alloc
+        bcc :+
+        jmp @aerr
+:
+        ldy #PCL
+        jsr zclus
+        bcc :+
+        jmp @dsk
+:
+        ldy #PCL                    ; la entrada libre: al principio
+        jsr c2l
+        ldx #FRL
+        ldy #LBA
+        jsr mov4
+        lda #0
+        sta fri
+@sp:    ldx #FST
         jsr clr4
         ldx #PCL
         jsr clr4
+        lda spc                     ; carpeta: un cluster
+        ldx isdir
+        bne @ns
         clc                         ; sectores = (size + 511) / 512
         lda csz
         adc #$FF
         lda csz+1
         adc #1
         ror a
-        sta nsec
-        bne :+                    ; tamaño 0: sin clusters
+@ns:    sta nsec
+        bne :+                      ; tamaño 0: sin clusters
         jmp @dir
 :
         lda spc                     ; clusters = (sectores + spc - 1) / spc
@@ -1186,64 +1685,10 @@ _mfs_create:
         dey
         bne @d
 @n:     sta ncl
-@al:    ldx #CL                     ; buscar un cluster libre desde HINT
-        ldy #HINT
-        jsr mov4
-@ff:    jsr fat_get
-        bcs @dsk
-        lda V+NV
-        ora V+NV+1
-        ora V+NV+2
-        ora V+NV+3
-        beq @got
-        ldx #CL
-        jsr inc4
-        ldy #NCLUS
-        jsr cmp4
-        bcc @w
-        jsr clr4                    ; al final vuelve al cluster 2
-        lda #2
-        sta V+CL
-@w:     ldy #HINT
-        jsr cmp4
-        bne @ff
-        jsr freech                  ; disco lleno: deshacer
-        jsr flush
-        jmp r_full
-@dsk:   jmp r_dsk
-@got:   ldx #HINT
-        ldy #CL
-        jsr mov4
-        jsr seteoc
-        jsr fat_set
-        bcs @dsk
-        lda V+PCL
-        ora V+PCL+1
-        ora V+PCL+2
-        ora V+PCL+3
-        bne @lnk
-        ldx #FST                    ; primer cluster
-        ldy #CL
-        jsr mov4
-        jmp @nc
-@lnk:   ldx #NV                     ; FAT[PCL] = CL
-        ldy #CL
-        jsr mov4
-        ldx #CL
-        ldy #PCL
-        jsr mov4
-        jsr fat_set
-        bcs @dsk
-        ldx #CL
-        ldy #NV
-        jsr mov4
-@nc:    ldx #PCL
-        ldy #CL
-        jsr mov4
+@al:    jsr alloc
+        bcs @aerr
         dec ncl
-        beq :+
-        jmp @al
-:
+        bne @al
         jsr flush                   ; llenar de ceros los sectores del archivo
         bcs @dsk
         jsr inval
@@ -1265,13 +1710,17 @@ _mfs_create:
         ldy #FCL
         jsr mov4
         jsr fat_get
-        bcc :+
-        jmp @dsk
-:
+        bcs @dsk
         ldx #FCL
         ldy #NV
         jsr mov4
         jmp @zc
+@aerr:  cmp #4                      ; disco lleno: deshacer
+        bne @dsk
+        jsr freech
+        jsr flush
+        jmp r_full
+@dsk:   jmp r_dsk
 @dir:   ldx #LBA                    ; entrada del directorio
         ldy #FRL
         jsr mov4
@@ -1293,6 +1742,10 @@ _mfs_create:
         bpl @nm
         ldy #11
         lda #$20                    ; archivo
+        ldx isdir
+        beq :+
+        lda #$10                    ; carpeta
+:
         sta (ptr1),y
         iny
         lda ncase
@@ -1328,12 +1781,139 @@ _mfs_create:
         sta c_dirty
         jsr flush
         bcs @dk
-        jsr scan                    ; rehace la tabla y vuelve a buscarlo
+        lda isdir
+        beq @scn
+        jsr dots                    ; carpeta: entradas . y ..
+        bcs @dk
+        jsr scan
+        bcs @dk
+        jmp r_ok
+@scn:   jsr scan                    ; rehace la tabla y vuelve a buscarlo
         bcs @dk
         lda found
         beq @dk
         jmp opened
 @dk:    jmp r_dsk
+
+; dots: escribe "." (FST) y ".." (CWD) al principio de la carpeta nueva FST,
+; que ya esta a cero
+dots:   ldy #FST
+        jsr c2l
+        jsr load
+        bcs @r
+        ldx #10
+        lda #' '
+@sp:    sta _secbuf,x
+        sta _secbuf+32,x
+        dex
+        bpl @sp
+        lda #'.'
+        sta _secbuf
+        sta _secbuf+32
+        sta _secbuf+33
+        lda #$10
+        sta _secbuf+11
+        sta _secbuf+43
+        ldx #2
+@dt:    ldy dofs,x
+        lda #<DATE
+        sta _secbuf,y
+        sta _secbuf+32,y
+        lda #>DATE
+        sta _secbuf+1,y
+        sta _secbuf+33,y
+        dex
+        bpl @dt
+        ldx #1
+@cl:    lda V+FST,x
+        sta _secbuf+26,x
+        lda V+FST+2,x
+        sta _secbuf+20,x
+        lda V+CWD,x
+        sta _secbuf+58,x
+        lda V+CWD+2,x
+        sta _secbuf+52,x
+        dex
+        bpl @cl
+        lda #1
+        sta c_dirty
+        jmp flush
+@r:     rts
+
+; alloc: reserva un cluster libre (buscando desde HINT), lo marca como fin
+; de cadena y lo enlaza detras de PCL (si PCL = 0 es el primero: FST).
+; PCL = el cluster nuevo. C = 1 si error: A = 1 (disco) o 4 (lleno).
+alloc:  ldx #CL
+        ldy #HINT
+        jsr mov4
+@ff:    jsr fat_get
+        bcs @dsk
+        lda V+NV
+        ora V+NV+1
+        ora V+NV+2
+        ora V+NV+3
+        beq @got
+        ldx #CL
+        jsr inc4
+        ldy #NCLUS
+        jsr cmp4
+        bcc @w
+        jsr clr4                    ; al final vuelve al cluster 2
+        lda #2
+        sta V+CL
+@w:     ldy #HINT
+        jsr cmp4
+        bne @ff
+        lda #4                      ; disco lleno
+        sec
+        rts
+@dsk:   lda #1
+        rts
+@got:   ldx #HINT
+        ldy #CL
+        jsr mov4
+        jsr seteoc
+        jsr fat_set
+        bcs @dsk
+        lda V+PCL
+        ora V+PCL+1
+        ora V+PCL+2
+        ora V+PCL+3
+        bne @lnk
+        ldx #FST                    ; primer cluster
+        ldy #CL
+        jsr mov4
+        jmp @nc
+@lnk:   ldx #NV                     ; FAT[PCL] = CL
+        ldy #CL
+        jsr mov4
+        ldx #CL
+        ldy #PCL
+        jsr mov4
+        jsr fat_set
+        bcs @dsk
+        ldx #CL
+        ldy #NV
+        jsr mov4
+@nc:    ldx #PCL
+        ldy #CL
+        jsr mov4
+        clc
+        rts
+
+; zclus: llena de ceros el cluster V[Y] (usa la tabla como sector de ceros)
+zclus:  jsr c2l
+        jsr flush
+        bcs @r
+        jsr inval
+        jsr zft
+        lda spc
+        sta zcnt
+@l:     jsr zw
+        bcs @r
+        dec zcnt
+        bne @l
+@r:     rts
 
 dofs:   .byte 16, 18, 24            ; fechas de creacion, acceso y escritura
 
@@ -1658,6 +2238,7 @@ _mfs_format:
 @fs:    jsr fsinv
         jsr flush
         bcs @dsk
+        jsr cdroot                  ; las carpetas ya no existen
         jmp _mfs_mount
 @dsk:   lda #1
 @ret:   ldx #0

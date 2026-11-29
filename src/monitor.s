@@ -23,6 +23,7 @@
         .import _sd_init, _sd_get_type
         .import _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .import _mfs_delete, _mfs_read, _mfs_write, _mfs_list, _mfs_get_size
+        .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
         .import _xmodem_receive, _soft_reset
         .import pushax, pusha, popax
         .import _filetab, fat_type
@@ -377,14 +378,15 @@ matchp: pla
         pha
         rts
 
-; fname: salta espacios y pasa a mayusculas, en ibuf, hasta 12 caracteres
+; fname: salta espacios y pasa a mayusculas, en ibuf, hasta 12 caracteres (fnamex: hasta X)
 ; (hasta espacio o fin). ptr3 = nombre; tmp2 = donde termina, que hay que
 ; poner a 0 (endname) cuando se acabe de leer la linea. C = 1 si no es vacio.
-fname:  lda ibuf,y
+fname:  ldx #12
+fnamex: lda ibuf,y                  ; X = largo maximo
         cmp #' '
         bne @s
         iny
-        bne fname
+        bne fnamex
 @s:     tya
         clc
         adc #<ibuf
@@ -393,7 +395,6 @@ fname:  lda ibuf,y
         adc #0
         sta ptr3+1
         sty tmp1
-        ldx #12
 @l:     lda ibuf,y
         beq @e
         cmp #' '
@@ -445,8 +446,18 @@ _main:  lda #$C0                    ; bits 7,6 entrada; 5-0 salida (LEDs)
         jsr sd_mount
         jsr pause                   ; que la SD se estabilice
         jsr autoboot
-loop:   jsr newline                 ; prompt
-        lda #'>'
+loop:   jsr newline                 ; prompt: ">" o "/JUEGOS>"
+        lda fs_mounted
+        beq @p
+        jsr _fat_cwd
+        sta ptr1
+        stx ptr1+1
+        ldy #1
+        lda (ptr1),y
+        beq @p                      ; en el raiz solo ">"
+        lda ptr1
+        jsr _uart_puts
+@p:     lda #'>'
         jsr putc
         jsr readline
         jsr command
@@ -560,6 +571,26 @@ command:
         bcc @n8
         jmp c_xrecv
 @n8:    jsr matchp
+        .byte "CD", 0
+        bcc @n10
+        iny
+        iny
+        lda #<_fat_cd
+        ldx #>_fat_cd
+        jmp dircmd
+@n10:   jsr matchp
+        .byte "MKDIR", 0
+        bcc @n11
+        lda #<_fat_mkdir
+        ldx #>_fat_mkdir
+        jmp dircmd5
+@n11:   jsr matchp
+        .byte "RMDIR", 0
+        bcc @n12
+        lda #<_fat_rmdir
+        ldx #>_fat_rmdir
+        jmp dircmd5
+@n12:   jsr matchp
         .byte "QB", 0
         bcc @n9
         lda #0                      ; permitir autoboot en el proximo reset
@@ -1031,6 +1062,7 @@ c_h:    lda ibuf,y
         .byte "XRECV [dir] XMODEM", 13, 10
         .byte "I Info mem", 13, 10
         .byte "SD: LS SAVE LOAD DEL CAT SDFMT", 13, 10
+        .byte "Carpetas: CD MKDIR RMDIR", 13, 10
         .byte "Q Reset, QB Reset+boot", 13, 10, 0
         rts
 @arg:   ldx #0                      ; comandos SD de varias letras
@@ -1045,7 +1077,7 @@ c_h:    lda ibuf,y
         tax
         bcs @sdhit
         inx
-        cpx #6
+        cpx #9
         bne @sd
         lda ibuf,y                  ; comando de una letra
         jsr upper
@@ -1093,10 +1125,16 @@ h_m:    .byte "M dir [n] Desensamblar", 13, 10, "n=instrucciones (def 16)", 13, 
 h_i:    .byte "I - Info mapa memoria", 13, 10, 0
 h_q:    .byte "Q Reset sin boot", 13, 10, "QB Reset con boot (BOOT.INI)", 13, 10, 0
 
-sdp_lo: .lobytes p_sd, p_ls, p_save, p_load, p_del, p_cat
-sdp_hi: .hibytes p_sd, p_ls, p_save, p_load, p_del, p_cat
-sdt_lo: .lobytes t_sd, t_ls, t_save, t_load, t_del, t_cat
-sdt_hi: .hibytes t_sd, t_ls, t_save, t_load, t_del, t_cat
+sdp_lo: .lobytes p_sd, p_ls, p_save, p_load, p_del, p_cat, p_cd, p_md, p_rd
+sdp_hi: .hibytes p_sd, p_ls, p_save, p_load, p_del, p_cat, p_cd, p_md, p_rd
+sdt_lo: .lobytes t_sd, t_ls, t_save, t_load, t_del, t_cat, t_cd, t_md, t_rd
+sdt_hi: .hibytes t_sd, t_ls, t_save, t_load, t_del, t_cat, t_cd, t_md, t_rd
+p_cd:   .byte "CD", 0
+p_md:   .byte "MKDIR", 0
+p_rd:   .byte "RMDIR", 0
+t_cd:   .byte "CD dir Entrar (.. sube, / raiz)", 0
+t_md:   .byte "MKDIR dir Crear carpeta", 0
+t_rd:   .byte "RMDIR dir Borrar carpeta vacia", 0
 p_sd:   .byte "SD", 0
 p_ls:   .byte "LS", 0
 p_save: .byte "SAVE", 0
@@ -1208,6 +1246,9 @@ sd_mount:
         bne @bad
         lda #1
         sta fs_mounted
+        lda #<s_root                ; montar de nuevo: al raiz
+        ldx #>s_root
+        jsr _fat_cd
         jsr print
         .byte "  FAT", 0
         lda fat_type                ; 0 = FAT16, 1 = FAT32
@@ -1227,6 +1268,50 @@ sd_mount:
         jmp hexnl
 
 ; ---------------------------------------------------------------------------
+; CD nombre | .. | /     MKDIR nombre     RMDIR nombre
+; ---------------------------------------------------------------------------
+dircmd5:
+        iny                         ; tras "MKDIR" o "RMDIR"
+        iny
+        iny
+        iny
+        iny
+; dircmd: A/X = la funcion (fat_cd, fat_mkdir, fat_rmdir); nombre en ibuf+Y
+dircmd: sta A0
+        stx A0+1
+        jsr fsok
+        ldx #39                     ; CD acepta rutas
+        jsr fnamex
+        php
+        jsr endname
+        plp
+        bcs @go
+        lda #<s_udir
+        ldx #>s_udir
+        jmp err
+@go:    jsr @call
+        cmp #0
+        beq @ok
+        cmp #7
+        bcc @e
+        lda #1
+@e:     tay
+        lda fse_lo-1,y
+        ldx fse_hi-1,y
+        jmp err
+@ok:    rts
+@call:  jmp (A0)
+s_udir: .byte "Uso: CD|MKDIR|RMDIR nombre", 0
+fse_lo: .lobytes e_dsk, e_nofs, e_nf, e_full, e_ex, e_ne
+fse_hi: .hibytes e_dsk, e_nofs, e_nf, e_full, e_ex, e_ne
+e_dsk:  .byte "Error de disco", 0
+e_nofs: .byte "SD sin FAT", 0
+e_nf:   .byte "No encontrado", 0
+e_full: .byte "Sin espacio", 0
+e_ex:   .byte "Ya existe", 0
+e_ne:   .byte "Carpeta no vacia", 0
+
+; ---------------------------------------------------------------------------
 ; LS
 ; ---------------------------------------------------------------------------
 sd_list:
@@ -1237,7 +1322,25 @@ sd_list:
         rts
 @go:    jsr print
         .byte "Archivos:", 13, 10, 0
-        lda #0
+        lda #0                      ; primero las carpetas
+        sta V0
+@dl:    lda V0
+        jsr pusha
+        lda #<ibuf
+        ldx #>ibuf
+        jsr _fat_dirlist
+        cmp #0
+        bne @df
+        jsr print
+        .byte "  ", 0
+        lda #<ibuf
+        ldx #>ibuf
+        jsr _uart_puts
+        jsr print
+        .byte "  <DIR>", 13, 10, 0
+        inc V0
+        bpl @dl
+@df:    lda #0
         sta V0                      ; indice
         sta V0+1                    ; cuantos
 @l:     lda V0
@@ -1824,3 +1927,4 @@ autoboot:
         jmp _mon_execute
 @f:     rts
 s_boot: .byte "BOOT.INI", 0
+s_root: .byte "/", 0

@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.0.0 - Tang Nano 9K
+# Monitor 6502 v3.1.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -71,6 +71,9 @@ Todo en **HEXADECIMAL** (sin prefijo `$` ni `0x`)
 | **DEL** | `DEL file` | Eliminar archivo |
 | **CAT** | `CAT file` | Ver en hex los primeros 256 bytes |
 | **SDFMT** | `SDFMT` | Formatear SD (borra todo) |
+| **CD** | `CD carpeta` | Entrar en una carpeta. Acepta rutas: `CD /JUEGOS/NIVEL1`, `CD ..`, `CD /` |
+| **MKDIR** | `MKDIR carpeta` | Crear una carpeta |
+| **RMDIR** | `RMDIR carpeta` | Borrar una carpeta vacía |
 
 ### Comandos XMODEM
 
@@ -144,14 +147,15 @@ sin recompilar.
   y hay que formatearlas como FAT32.
 - **Particiones**: se usa la primera partición del MBR, o la tarjeta entera si no
   tiene MBR.
-- **Solo el directorio raíz** y nombres **8.3** (`JUEGO.BIN`, `RECORDS.DAT`), sin
-  distinguir mayúsculas. Las carpetas, la etiqueta de volumen y los archivos
-  ocultos o de sistema no se ven. Un nombre largo del PC aparece con su nombre
-  corto (`NOMBRE~1.TXT`).
+- Nombres **8.3** (`JUEGO.BIN`, `RECORDS.DAT`), sin distinguir mayúsculas. La
+  etiqueta de volumen y los archivos o carpetas ocultos o de sistema no se ven.
+  Un nombre largo del PC aparece con su nombre corto (`NOMBRE~1.TXT`).
+- **Carpetas** (desde la v3.1.0): ver [Carpetas](#carpetas-v310).
 - **Tamaño máximo por archivo: 65.535 bytes**, como antes. Si un archivo del PC es
   más grande, se ve con ese tamaño y solo se leen esos bytes.
-- **`LS` muestra los primeros 16 archivos** de la raíz (la API lista hasta 16).
-  `LOAD`, `CAT`, `DEL` y `SAVE` encuentran cualquier archivo de la raíz.
+- **`LS` muestra las carpetas y los primeros 16 archivos** de la carpeta actual
+  (la API lista hasta 16 archivos). `LOAD`, `CAT`, `DEL` y `SAVE` encuentran
+  cualquier archivo de la carpeta actual.
 - **Nombres de 11 letras sin punto**: ocupan nombre y extensión, así que
   `ABCDEFGHBIN` es el archivo `ABCDEFGH.BIN` del PC. Los nombres 8.3 completos
   (12 caracteres con el punto) se listan así, sin punto, para que quepan en los
@@ -164,7 +168,7 @@ sin recompilar.
   copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
 
 ```
---- Monitor 6502 v3.0.0 ---
+--- Monitor 6502 v3.1.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -199,6 +203,49 @@ Ejecutando en $0800...
 
 > **Nota**: `R` sin argumentos ejecuta en la última dirección usada (por `LOAD`), no en `$0800` fijo.
 
+#### Carpetas (v3.1.0)
+
+Desde la v3.1.0 se puede entrar en las carpetas de la tarjeta, crearlas y
+borrarlas. `LOAD`, `SAVE`, `DEL`, `CAT` y `LS` trabajan en la **carpeta
+actual**, que el prompt muestra delante del `>` (en la raíz sale solo `>`).
+
+```
+>MKDIR JUEGOS
+
+>CD JUEGOS
+
+/JUEGOS>SAVE NIVEL.DAT 2000 100
+Guardando $2000-$20FF -> NIVEL.DAT
+...
+/JUEGOS>CD ..
+
+>LS
+Archivos:
+  JUEGOS  <DIR>
+  PACMAN.BIN  13955 bytes
+Total: 1/16 archivos
+```
+
+- **`CD`** acepta un nombre o una ruta: `CD JUEGOS`, `CD JUEGOS/NIVEL1`,
+  `CD /JUEGOS` (desde la raíz), `CD ..` (subir), `CD ../OTRA`, `CD /` (la
+  raíz). Sirven `/` y `\`. Si alguna carpeta de la ruta no existe, no cambia
+  nada.
+- **La ruta completa tiene como mucho 39 caracteres** (`/JUEGOS/NIVEL1`); más
+  hondo, `CD` responde `Sin espacio`.
+- **`RMDIR`** solo borra carpetas vacías (si no, `Carpeta no vacia`). Para
+  vaciarla, entrar con `CD` y usar `DEL`.
+- **`LS`** lista primero las carpetas (`<DIR>`) y luego los archivos. `Total`
+  cuenta solo los archivos.
+- **Al arrancar**, con el comando `SD` y tras `SDFMT`, se vuelve a la raíz.
+  `BOOT.INI` se busca siempre en la raíz.
+- **Carpetas llenas**: una carpeta crece sola cuando se llena (también la raíz
+  de FAT32). La raíz de FAT16 tiene tamaño fijo (512 entradas, normalmente):
+  al llenarse da `Sin espacio`.
+- **Programas**: un programa lanzado desde una carpeta abre sus archivos (por
+  ejemplo, los récords `.DAT`) en esa carpeta, aunque llame a `mfs_mount` al
+  empezar. La ROM API tiene funciones nuevas para carpetas: ver
+  [ROM API](#rom-api).
+
 #### Tamaños en hexadecimal
 
 `XRECV`, `LOAD`, `SAVE` y el modo carga (`L`) muestran el tamaño en decimal y en
@@ -224,7 +271,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.0.0 ---
+   --- Monitor 6502 v3.1.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -442,6 +489,22 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | `$BF7E` | `mfs_load_file` | [ZP] | Cargar archivo SD a memoria: name en $F4-$F5, addr en $F6-$F7 |
 | `$BF81` | `mfs_load_run` | [ZP] | Cargar y ejecutar archivo SD: name en $F4-$F5, addr en $F6-$F7 |
 | `$BF84` | `mfs_seek(offset)` | — | Posicionar puntero de lectura: offset en A/X |
+
+Las funciones de archivos trabajan en la carpeta actual (desde la v3.1.0).
+
+**Carpetas (v3.1.0)**: existen si el byte de versión `$BF8D` vale `$31` o más
+(macro `rom_has_dirs()` en `romapi.h`).
+
+| Dirección | Función | Conv. | Descripción |
+|-----------|---------|:-----:|-------------|
+| `$BF8E` | `fat_cd(path)` | — | Cambiar de carpeta: ruta en A/X (`"JUEGOS"`, `"/A/B"`, `".."`, `"/"`). Si falla no cambia |
+| `$BF91` | `fat_mkdir(name)` | — | Crear carpeta: nombre en A/X |
+| `$BF94` | `fat_rmdir(name)` | — | Borrar carpeta vacía: nombre en A/X. 6 = no está vacía |
+| `$BF97` | `fat_cwd()` | — | Devuelve en A/X un puntero a la ruta actual (`"/"`, `"/JUEGOS"`) |
+| `$BF9A` | `fat_dirlist` | [ZP] | Como `mfs_list`, pero da las subcarpetas: index (0-127) en $F4, info ptr en $F5-$F6 |
+
+Códigos de error: 0 OK, 1 disco, 2 sin FAT, 3 no encontrado, 4 sin espacio (o
+ruta de más de 39 caracteres), 5 ya existe, 6 carpeta no vacía (nuevo).
 
 **UART**
 
@@ -719,6 +782,26 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.1.0 (2026-11-29)
+- **Feature**: **Carpetas**. Comandos `CD` (con rutas: `CD /JUEGOS/NIVEL1`,
+  `CD ..`), `MKDIR` y `RMDIR`; `LS` muestra las carpetas con `<DIR>` y el
+  prompt la ruta actual (`/JUEGOS>`). Ver [Carpetas](#carpetas-v310).
+- **Feature**: ROM API de carpetas en `$BF8E-$BF9A`: `fat_cd`, `fat_mkdir`,
+  `fat_rmdir`, `fat_cwd` y `fat_dirlist`. Nuevo código de error 6
+  (`MFS_ERR_NOTEMPTY`). El byte de versión de `$BF8D` pasa de `$26` a `$31`.
+- **Change**: Las funciones de archivos trabajan en la carpeta actual. Al
+  arrancar es la raíz, así que los programas existentes funcionan igual.
+  `mfs_mount` conserva la carpeta si la tarjeta es la misma.
+- **Change**: Una carpeta llena (y la raíz de FAT32) crece un cluster en vez de
+  dar error.
+- **Change**: Los wrappers de la ROM API pasan de `$BF8E-$BFEF` a la zona de
+  código (solo se llega a ellos desde la tabla). Ninguna dirección pública
+  cambia.
+- **Change**: La ROM queda con 2.310 bytes libres; las variables llegan hasta
+  `$0763`.
+- **Probado** en la placa (Tang Nano 9K) y en el emulador, con tarjetas FAT16 y
+  FAT32.
 
 ### v3.0.0 (2026-11-29)
 - **Feature**: La SD pasa de MicroFS a **FAT16/FAT32** (`src/fat.s`, en

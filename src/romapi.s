@@ -33,6 +33,7 @@
 .import _mfs_seek
 .import _mfs_delete
 .import _mfs_format
+.import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist
 .import _uart_init
 .import _uart_putc
 .import _uart_getc
@@ -323,7 +324,44 @@ mfs_seek_entry:
 ; $BF87 - Magic number y versión
 romapi_magic:
     .byte "ROMAPI"      ; Magic: "ROMAPI"
-        .byte $26           ; VersiÃ³n v2.6 (major<<4 | minor)
+        .byte $31           ; Version v3.1 (major<<4 | minor): hay carpetas
+
+; ---------------------------------------------------------------------------
+; CARPETAS (Base: $BF8E, v3.1.0)
+; ---------------------------------------------------------------------------
+; $BF8E - fat_cd (param: nombre en AX; "/" raiz, ".." arriba)
+fat_cd_entry:
+    JMP _fat_cd
+
+; $BF91 - fat_mkdir (param: nombre en AX)
+fat_mkdir_entry:
+    JMP _fat_mkdir
+
+; $BF94 - fat_rmdir (param: nombre en AX; la carpeta tiene que estar vacia)
+fat_rmdir_entry:
+    JMP _fat_rmdir
+
+; $BF97 - fat_cwd (retorna puntero a la ruta actual en AX)
+fat_cwd_entry:
+    JMP _fat_cwd
+
+; $BF9A - fat_dirlist (ZP: $F4 = index, $F5-$F6 = info ptr)
+fat_dirlist_entry:
+    JMP fat_dirlist_wrap
+
+; ---------------------------------------------------------------------------
+; WRAPPERS CON ZP FIJO - Para programas externos
+; (en CODE: solo se llega a ellos desde la tabla, su direccion no importa)
+; ---------------------------------------------------------------------------
+.segment "CODE"
+
+; fat_dirlist_wrap: index en $F4, info ptr en $F5-$F6 (como mfs_list)
+fat_dirlist_wrap:
+    lda     $F4
+    jsr     pusha
+    lda     $F5
+    ldx     $F6
+    jmp     _fat_dirlist
 
 ; ---------------------------------------------------------------------------
 ; WRAPPERS CON ZP FIJO - Para programas externos
@@ -352,7 +390,7 @@ mfs_list_wrap:
     lda     $F5
     ldx     $F6
     jmp     _mfs_list   ; info ptr (2do param) en AX
-.segment "ROMAPI"
+; (sigue en CODE)
 
 ; mfs_write_wrap: buf en $F4-$F5 (stack), len en $F6-$F7 (AX)
 mfs_write_wrap:
