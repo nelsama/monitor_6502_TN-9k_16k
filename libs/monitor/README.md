@@ -1,4 +1,7 @@
-# Monitor 6502 v2.9.1
+# Monitor 6502 v2.9.2
+
+> Desde la v2.9.2 el código está en [src/monitor.s](../../src/monitor.s), en
+> ensamblador. Esta carpeta solo conserva la documentación.
 
 Monitor/debugger interactivo para el procesador 6502 a través de UART para Tang Nano 9K con soporte de SD Card.
 

@@ -1,5 +1,5 @@
 # Makefile para 6502 Monitor + SD Card
-# Compila main.c con todas las librerías
+# Monitor en ensamblador (src/*.s) + MicroFS en C
 #
 # Compatible con:
 #   - make + cmd.exe      (Windows, GnuWin32/nmake-style make)
@@ -23,7 +23,13 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v2.9.1
+VERSION = v2.9.2
+
+# Partes de la version para monitor.s (VERSION = vMAJ.MIN.PATCH)
+VPARTS = $(subst ., ,$(patsubst v%,%,$(VERSION)))
+VMAJ = $(word 1,$(VPARTS))
+VMIN = $(word 2,$(VPARTS))
+VPATCH = $(word 3,$(VPARTS))
 
 # ============================================
 # HERRAMIENTAS
@@ -98,9 +104,9 @@ TARGET = $(BUILD_DIR)/main.bin
 # ============================================
 CONFIG = $(CONFIG_DIR)/fpga.cfg
 PLATAFORMA = $(CC65_HOME)\lib\none.lib
+# Solo para microfs.c, lo unico que sigue en C.
 # -W const-overflow: avisa cuando una constante no cabe en el tipo destino
-# y se promociona (p. ej. 50000 -> long de 32 bits). Fue la causa del fallo
-# de XMODEM: el bucle de espera paso a usar axulong y piso sreg/ptr1/ptr2.
+# y se promociona (p. ej. 50000 -> long de 32 bits).
 CFLAGS = -t none -O --cpu 6502 -W const-overflow -DVERSION=\"$(VERSION)\"
 
 # Python: python3 si existe (sh), si no py (lanzador de Windows)
@@ -122,12 +128,11 @@ MICROFS_DIR = $(LIB_DIR)/microfs-6502-cc65
 TIMER_DIR = $(LIB_DIR)/timer-6502-cc65/src
 I2C_DIR = $(LIB_DIR)/i2c-6502-cc65
 
-INCLUDES = -I$(UART_DIR) -I$(MONITOR_DIR) -I$(SPI_DIR) -I$(SDCARD_DIR) -I$(MICROFS_DIR) -I$(TIMER_DIR) -I$(I2C_DIR)
+INCLUDES = -I$(UART_DIR) -I$(SPI_DIR) -I$(SDCARD_DIR) -I$(MICROFS_DIR) -I$(TIMER_DIR) -I$(I2C_DIR)
 
 # ============================================
 # ARCHIVOS OBJETO
 # ============================================
-MAIN_OBJ = $(BUILD_DIR)/main.o
 UART_OBJ = $(BUILD_DIR)/uart.o
 MONITOR_OBJ = $(BUILD_DIR)/monitor.o
 STARTUP_OBJ = $(BUILD_DIR)/startup.o
@@ -143,10 +148,9 @@ VIDEO_OBJ = $(BUILD_DIR)/video.o
 VCTABLE_OBJ = $(BUILD_DIR)/vctable.o
 I2C_OBJ = $(BUILD_DIR)/i2c.o
 
-# microfs_asm.o va detras de xmodem.o a proposito: contiene mfs_streq, cuyo tamano
-# cambia con los parches. Si se enlazara antes, su crecimiento desplazaria
-# xmodem.o y alteraria el timing de la recepcion XMODEM.
-OBJS = $(STARTUP_OBJ) $(MAIN_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
+# El orden importa: el BSS de monitor.o y sdcard.o va delante del de microfs.o,
+# y la tabla de MicroFS tiene que quedar en $0254 (monitor.s lo comprueba).
+OBJS = $(STARTUP_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(MICROFS_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(MICROFS_ASM_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
 
 # ============================================
 # TARGET PRINCIPAL
@@ -169,8 +173,8 @@ $(DIRSTAMP):
 dirs: $(DIRSTAMP)
 
 # Centinela de version: se reescribe solo cuando cambia VERSION (el nombre
-# del archivo incluye la version), lo que fuerza a recompilar main.c y
-# monitor.c, que la usan con -DVERSION.
+# del archivo incluye la version), lo que fuerza a reensamblar monitor.s,
+# que la recibe con -D VMAJ/VMIN/VPATCH.
 VERSION_STAMP = $(BUILD_DIR)/.version-$(VERSION)
 $(VERSION_STAMP): | $(DIRSTAMP)
 	@$(VERSION_STAMP_WRITE)
@@ -179,20 +183,13 @@ $(VERSION_STAMP): | $(DIRSTAMP)
 # COMPILACIÓN DE OBJETOS
 # ============================================
 
-# Main
-$(MAIN_OBJ): $(SRC_DIR)/main.c $(MONITOR_DIR)/monitor.h $(UART_DIR)/uart.h $(VERSION_STAMP) | $(DIRSTAMP)
-	$(CC65) $(CFLAGS) $(INCLUDES) -o $(BUILD_DIR)/main.s $<
-	$(CA65) -t none -o $@ $(BUILD_DIR)/main.s
-
 # UART (assembler)
 $(UART_OBJ): $(UART_DIR)/uart.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # Monitor
-$(MONITOR_OBJ): $(MONITOR_DIR)/monitor.c $(MONITOR_DIR)/monitor.h $(SRC_DIR)/xmodem.h $(UART_DIR)/uart.h \
-                $(SDCARD_DIR)/sdcard.h $(MICROFS_DIR)/microfs.h $(VERSION_STAMP) | $(DIRSTAMP)
-	$(CC65) $(CFLAGS) $(INCLUDES) -o $(BUILD_DIR)/monitor.s $<
-	$(CA65) -t none -o $@ $(BUILD_DIR)/monitor.s
+$(MONITOR_OBJ): $(SRC_DIR)/monitor.s $(VERSION_STAMP) | $(DIRSTAMP)
+	$(CA65) -t none -D VMAJ=$(VMAJ) -D VMIN=$(VMIN) -D VPATCH=$(VPATCH) -o $@ $<
 
 # Vectores
 $(VECTORS_OBJ): $(SRC_DIR)/simple_vectors.s | $(DIRSTAMP)

@@ -1,5 +1,5 @@
 
-# Monitor 6502 v2.9.1 - Tang Nano 9K
+# Monitor 6502 v2.9.2 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -133,7 +133,7 @@ Retorno de $0800
 La SD se monta **automáticamente** al iniciar el monitor, ya no es necesario escribir el comando `SD`.
 
 ```
---- Monitor 6502 v2.9.1 ---
+--- Monitor 6502 v2.9.2 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -193,7 +193,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v2.9.1 ---
+   --- Monitor 6502 v2.9.2 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -650,8 +650,8 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 
 ```
 ├── src/
-│   ├── main.c              # Programa principal
 │   ├── startup.s           # Código de inicio
+│   ├── monitor.s           # Monitor: comandos, desensamblador, SD, ayuda
 │   ├── romapi.s            # Tabla de la ROM API ($BF00)
 │   ├── video.s             # Rutinas de vídeo
 │   ├── vctable.s           # Tabla de vídeo ($BE40, generada)
@@ -662,7 +662,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 │   └── romapi.h            # Header de la ROM API para programas
 ├── romvideo/               # Librería puente vcrom.lib (vídeo de la ROM)
 ├── libs/
-│   ├── monitor/            # Monitor interactivo (incluido)
+│   ├── monitor/            # Documentación del monitor (el código está en src/)
 │   ├── uart-6502-cc65/     # Las demás son repos separados, no incluidos
 │   ├── spi-6502-cc65/
 │   ├── i2c-6502-cc65/
@@ -685,6 +685,15 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v2.9.2 (2026-11-28)
+- **Change**: El monitor (comandos, desensamblador, SD, ayuda, autoboot y
+  arranque) pasa a ensamblador: `src/monitor.s` sustituye a `monitor.c` y
+  `main.c`. Mismos comandos, textos y casos límite; ocupa 5.365 bytes en lugar
+  de 8.786, y la ROM pasa de 872 a 4.659 bytes libres.
+- **Change**: El monitor ya no usa el stack de cc65 (solo MicroFS, que sigue en
+  C). Las variables y la tabla de MicroFS siguen en las mismas direcciones
+  (`$0254`), y la ROM API no cambia.
 
 ### v2.9.1 (2026-11-28)
 - **Fix**: `sd_read_sector` y `sd_write_sector` de la ROM API (`$BF72`,
