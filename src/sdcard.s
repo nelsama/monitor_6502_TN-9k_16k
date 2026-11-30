@@ -138,7 +138,13 @@ _sd_init:
         ldx #10                     ; 80 ciclos de reloj con CS alto
         jsr xffn
 
-        jsr cs_low                  ; CMD0
+        ; CMD0 hasta 10 veces, con ~5 ms entre intentos: recien alimentada (o
+        ; si quedo a medias de una operacion) una tarjeta puede no contestar
+        ; al primero. El contador va en la pila: una variable nueva moveria
+        ; la tabla de archivos de $0254.
+        lda #10
+        pha
+@c0:    jsr cs_low                  ; CMD0
         jsr arg0
         lda #CMD0
         ldx #$95
@@ -147,9 +153,21 @@ _sd_init:
         jsr cs_end
         lda tmp1
         cmp #$01
-        beq @cmd8
+        beq @c0ok
+        ldx #13                     ; ~5 ms
+@d:     dey
+        bne @d
+        dex
+        bne @d
+        ldx #10                     ; y 80 ciclos de reloj con CS alto
+        jsr xffn
+        tsx
+        dec $0101,x
+        bne @c0
+        pla
         lda #ERR_INIT
         jmp ret
+@c0ok:  pla
 
 @cmd8:  jsr cs_low                  ; CMD8: $000001AA
         lda #$01

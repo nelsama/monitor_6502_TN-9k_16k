@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.2.2 - Tang Nano 9K
+# Monitor 6502 v3.2.3 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -168,9 +168,16 @@ sin recompilar.
   sirve en cualquier SD. Para usar toda la tarjeta, formatear en el PC.
 - Las tarjetas con **MicroFS** (v2.9.x o anterior) no se pueden leer: hay que
   copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
+- **Errores al arrancar**: `Error SD: 0x` es de la **tarjeta**, antes de leer el
+  disco (01 no contesta a tiempo, 02 rechaza un comando, 03 no entra en modo SPI);
+  no lo causan los archivos ni las carpetas. `Error FS: 02` es que la tarjeta no
+  tiene FAT16/FAT32. Si aparece `Error SD` de vez en cuando, el comando `SD` lo
+  reintenta; si se repite, revisar el contacto de la tarjeta y la alimentación
+  (un reinicio de la placa justo al iniciar la SD indica una caída de tensión).
+  Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.2.2 ---
+--- Monitor 6502 v3.2.3 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -273,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.2.2 ---
+   --- Monitor 6502 v3.2.3 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -791,6 +798,13 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.2.3 (2026-11-30)
+- **Fix**: Al arrancar podía salir `Error SD: 03` con una tarjeta buena: si no
+  contestaba al primer CMD0 (recién alimentada, o tras quedar a medias), el driver
+  se rendía al primer intento. Ahora repite el CMD0 hasta 10 veces, con unos 5 ms
+  entre intentos. Con una tarjeta que no contesta nunca sigue dando el error 03.
+- **Probado** en la placa.
 
 ### v3.2.2 (2026-11-30)
 - **Change**: Core de vídeo con **128 patrones de sprite** (fpga-6502-16k
