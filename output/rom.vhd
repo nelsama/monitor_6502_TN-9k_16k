@@ -1,6 +1,6 @@
 -- ======================================================
 -- ROM generada automáticamente con Python
--- Versión del Monitor: v3.2.1
+-- Versión del Monitor: v3.2.2
 -- Tamaño: 16384 bytes
 -- Ancho de datos: 8 bits
 -- Ancho de dirección: 14 bits
@@ -948,7 +948,7 @@ BEGIN
         when x"0392" => data_out<= x"2E";
         when x"0393" => data_out<= x"32";
         when x"0394" => data_out<= x"2E";
-        when x"0395" => data_out<= x"31";
+        when x"0395" => data_out<= x"32";
         when x"0396" => data_out<= x"20";
         when x"0397" => data_out<= x"2D";
         when x"0398" => data_out<= x"2D";
@@ -2864,7 +2864,7 @@ BEGIN
         when x"0B0E" => data_out<= x"2E";
         when x"0B0F" => data_out<= x"32";
         when x"0B10" => data_out<= x"2E";
-        when x"0B11" => data_out<= x"31";
+        when x"0B11" => data_out<= x"32";
         when x"0B12" => data_out<= x"20";
         when x"0B13" => data_out<= x"3D";
         when x"0B14" => data_out<= x"3D";
@@ -13038,14 +13038,14 @@ BEGIN
         when x"32CC" => data_out<= x"A2";
         when x"32CD" => data_out<= x"C8";
         when x"32CE" => data_out<= x"A0";
-        when x"32CF" => data_out<= x"02";
+        when x"32CF" => data_out<= x"04";
         when x"32D0" => data_out<= x"20";
         when x"32D1" => data_out<= x"0C";
         when x"32D2" => data_out<= x"B3";
         when x"32D3" => data_out<= x"A2";
         when x"32D4" => data_out<= x"E8";
         when x"32D5" => data_out<= x"A0";
-        when x"32D6" => data_out<= x"02";
+        when x"32D6" => data_out<= x"04";
         when x"32D7" => data_out<= x"4C";
         when x"32D8" => data_out<= x"0C";
         when x"32D9" => data_out<= x"B3";

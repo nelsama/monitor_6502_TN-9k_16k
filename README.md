@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.2.1 - Tang Nano 9K
+# Monitor 6502 v3.2.2 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -170,7 +170,7 @@ sin recompilar.
   copiar sus archivos antes de actualizar y pasarlos a una tarjeta FAT.
 
 ```
---- Monitor 6502 v3.2.1 ---
+--- Monitor 6502 v3.2.2 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -273,7 +273,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.2.1 ---
+   --- Monitor 6502 v3.2.2 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -707,7 +707,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BE55` | `vc_text_init()` |
 | `$BE58` | `vc_clear_attr()` |
 | `$BE5B` | `vc_clear_bg_patterns()` |
-| `$BE5E` | `vc_clear_spr_patterns()` |
+| `$BE5E` | `vc_clear_spr_patterns()`: borra los 128 patrones de sprite (64 hasta la v3.2.1) |
 | `$BE61` | `vc_clear_oam()` |
 | `$BE64` | `vc_solid_hit()` |
 | `$BE67` | `vc_set_font_color(color)` |
@@ -739,7 +739,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BEB5` | `vc_box_overlap(*a, *b)` |
 | `$BEB8` | `vc_write(area, addr, data)` |
 | `$BEBB` | `vc_load_bg_pattern(tile, *plan0, *plan1)` |
-| `$BEBE` | `vc_load_spr_pattern(spr, *plan0, *plan1)` |
+| `$BEBE` | `vc_load_spr_pattern(spr, *plan0, *plan1)`: spr = 0-127 (core de 128 patrones) |
 | `$BEC1` | `vc_pal_load(entrada, *colores, count)` |
 | `$BEC4` | `vc_set_cell_attr(col, row, pal, flags)` |
 | `$BEC7` | `vc_put_str_pal(col, row, *str, pal)` |
@@ -791,6 +791,13 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.2.2 (2026-11-30)
+- **Change**: Core de vídeo con **128 patrones de sprite** (fpga-6502-16k
+  `e4c959b`; antes 64). `vc_clear_spr_patterns` (`$BE5E`) borra los 128 (1024
+  palabras por plano). `vc_load_spr_pattern` ya aceptaba 0-127: los patrones
+  64-127 van en el bit 1 de `$D801`. Con un bitstream antiguo de 64 patrones
+  sigue funcionando igual.
 
 ### v3.2.1 (2026-11-29)
 - **Fix**: `fat_dirlist` ($BF9A) devolvía el nombre del último archivo de la

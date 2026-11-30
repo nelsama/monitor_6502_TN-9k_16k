@@ -354,15 +354,17 @@ _vc_clear_oam:
         bne @loop
         rts
 
-; void vc_clear_spr_patterns(void)   512 bytes por plano
+; void vc_clear_spr_patterns(void)   1024 palabras por plano (128 patrones)
+;   Con un bitstream antiguo de 64 patrones, las paginas 2-3 se pliegan sobre
+;   0-1 y solo vuelven a escribir ceros.
         .export _vc_clear_spr_patterns
 _vc_clear_spr_patterns:
         lda #0
         ldx #AREA_PAT_SPR0
-        ldy #2
+        ldy #4
         jsr vc_fill
         ldx #AREA_PAT_SPR1
-        ldy #2
+        ldy #4
         jmp vc_fill
 
 ; void vc_clear_vram(void)
@@ -444,6 +446,7 @@ _vc_free_cell:
 
 ; void vc_load_bg_pattern(uint8_t tile, const uint8_t *plan0, const uint8_t *plan1)
 ; void vc_load_spr_pattern(uint8_t spr, const uint8_t *plan0, const uint8_t *plan1)
+;   spr = 0-127 (desde el core de 128 patrones; 64-127 van en el bit 1 de $D801)
         .export _vc_load_bg_pattern, _vc_load_spr_pattern
 _vc_load_spr_pattern:
         ldy #AREA_PAT_SPR0 >> 3
