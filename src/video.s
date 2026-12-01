@@ -576,6 +576,7 @@ vc_palcopy:
 
 ; void vc_pal_load_bg (uint8_t paleta, const uint16_t *colores4)
 ; void vc_pal_load_spr(uint8_t paleta, const uint16_t *colores4)
+;   paleta 0-7 (las 4-7 van a las entradas 32-63, ver vc_pal_entry).
         .export _vc_pal_load_bg, _vc_pal_load_spr
 _vc_pal_load_spr:
         ldy #16
@@ -585,11 +586,8 @@ _vc_pal_load_bg:
         sty tmp1
         sta ptr1
         stx ptr1+1
-        lda $F0
-        asl a
-        asl a
-        clc
-        adc tmp1
+        lda $F0                 ; paleta
+        jsr vc_pal_entry        ; A = entrada inicial
         ldy #4
         sty tmp1
         jmp vc_palcopy
@@ -611,8 +609,29 @@ _vc_pal_set:
         stx VID_PAL_HI          ; escribe la entrada y PAL_PTR++
         rts
 
+; vc_pal_entry: A = paleta, tmp1 = base (0 fondo / 16 sprite, + color).
+;   La paleta vale 0-7, o $08-$0B (forma de FLAGS de sprite: bit 3 = paleta
+;   alta), que se trata como 4-7. A = paleta*4 + tmp1, +16 si paleta >= 4.
+;   Conserva X e Y. Mapa de PAL_PTR (6 bits, core de 8+8 paletas):
+;     0-15 fondo 0-3 | 16-31 sprite 0-3 | 32-47 fondo 4-7 | 48-63 sprite 4-7
+vc_pal_entry:
+        and #$0F
+        cmp #$08
+        bcc @norm               ; 0-7: tal cual
+        and #$03                ; $08-$0B -> 4-7
+        ora #$04
+@norm:  asl a
+        asl a                   ; paleta*4 (0-28), C = 0
+        cmp #16
+        bcc @lo
+        adc #15                 ; C = 1 -> +16 (paletas 4-7)
+@lo:    clc
+        adc tmp1
+        rts
+
 ; void vc_pal_set_bg (uint8_t paleta, uint8_t color, uint16_t rgb444)
 ; void vc_pal_set_spr(uint8_t paleta, uint8_t color, uint16_t rgb444)
+;   paleta 0-7 (las 4-7 van a las entradas 32-63, ver vc_pal_entry).
         .export _vc_pal_set_bg, _vc_pal_set_spr
 _vc_pal_set_spr:
         ldy #16
@@ -626,10 +645,7 @@ _vc_pal_set_bg:
         adc tmp1
         sta tmp1
         lda $F1                ; paleta
-        asl a
-        asl a
-        clc
-        adc tmp1
+        jsr vc_pal_entry        ; A = entrada (paleta*4 + base + color)
         sta VID_PAL_PTR
         pla
         sta VID_PAL_LO
@@ -677,7 +693,7 @@ vc_cellwr:
 ;   Envuelve en la columna 40. vc_put_str no toca los atributos.
         .export _vc_put_str, _vc_put_str_pal
 _vc_put_str_pal:
-        and #$03
+        and #$07                ; paleta de fondo 0-7
         sta tmp1                ; atributo
         ldy $F2
         sty VC_ROW
@@ -760,7 +776,8 @@ stile   = ptr2+1
 sflags  = ptr3
 xt      = ptr3+1
 _vc_sprite16_set:
-        and #$F7
+        and #<(~VC_SPR_XBIT8)   ; el bit 8 de X lo pone la rutina; el bit 3
+                                ; (paleta alta, 4-7) se respeta
         sta sflags
         lda $F0
         sta stile

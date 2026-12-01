@@ -1,7 +1,7 @@
 ; GENERADO por scripts/gen_romvideo.py: no editar a mano
 ; Tabla de saltos de video, fija en $BE40 (firma "VC" + version)
 .segment "VCTAB"
-        .byte "VC", 1
+        .byte "VC", 2
         .import _vc_wait_ready
         jmp _vc_wait_ready              ; $BE43
         .import _vc_wait_vblank

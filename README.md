@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.2.3 - Tang Nano 9K
+# Monitor 6502 v3.3.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -177,7 +177,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.2.3 ---
+--- Monitor 6502 v3.3.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.2.3 ---
+   --- Monitor 6502 v3.3.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -652,6 +652,30 @@ empieza con la firma `VC` y la versión (`$BE40-$BE42`); cada función es un
 [src/vctable.s](src/vctable.s) y no cambian entre versiones; quedan 13
 entradas reservadas.
 
+| Versión de la tabla (`$BE42`, `rom_vc_version()`) | Monitor | Qué añade |
+|---|---|---|
+| 1 | v2.8.0 | las 50 funciones |
+| 2 | v3.3.0 | rutinas para el core de **8+8 paletas** y atributo de celda completo |
+
+**Core con 8+8 paletas (tabla versión 2):**
+
+- **8 paletas de fondo y 8 de sprite** (antes 4 y 4). `PAL_PTR` (`$D813`) es de
+  6 bits: entradas 0-15 fondo 0-3, 16-31 sprite 0-3, 32-47 fondo 4-7 y 48-63
+  sprite 4-7. `vc_pal_set_bg/spr` y `vc_pal_load_bg/spr` aceptan paleta 0-7 y
+  calculan la entrada; para sprites también `$08`-`$0B` (`VC_SPPAL_4..7`).
+- **Paleta de sprite en FLAGS:** bits 1-0 = paleta (1-0) y **bit 3** = paleta (2),
+  porque el bit 2 es el bit 8 de X. `vc_sprite16_set` respeta el bit 3 (hasta la
+  v3.2.3 lo borraba).
+- **Atributo de celda:** bits 2-0 = paleta (0-7), bit 4 = SÓLIDO, bit 5 = FLIP_X,
+  bit 6 = FLIP_Y y bit 7 = PRIO (la celda tapa a los sprites). `vc_set_cell_attr`
+  y `vc_put_str_pal` (paleta 0-7) los escriben.
+- Las constantes (`VC_BGPAL_4..7`, `VC_SPPAL_4..7`, `VC_SPR_PAL(n)`,
+  `VC_ATTR_FLIP_X/Y`, `VC_ATTR_PRIO`...) están en el `video.h` de
+  `videocore-6502-cc65`.
+- **Con un bitstream anterior** (4+4 paletas) los bits nuevos se ignoran: las
+  paletas 4-7 se ven como 0-3, y como su `PAL_PTR` era de 5 bits, escribir las
+  paletas 4-7 pisa las 0-3. Las paletas 0-3 funcionan igual que antes.
+
 **En C, solo con `romapi.h`:** las 50 funciones están como macros `rom_vc_*`,
 sin enlazar ninguna librería:
 
@@ -798,6 +822,18 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.3.0 (2026-11-30)
+- **Feature**: Rutinas de vídeo para el core de **8+8 paletas** y atributo de celda
+  completo (videocore-6502-cc65): `vc_pal_set_bg/spr` y `vc_pal_load_bg/spr`
+  aceptan paleta 0-7 (entradas 32-63 para las 4-7) y `vc_put_str_pal` paleta
+  0-7. Ver [Vídeo en ROM](#vídeo-en-rom-be40).
+- **Fix**: `vc_sprite16_set` borraba el bit 3 de los flags (ahora es el tercer
+  bit de paleta) en vez del bit 8 de X.
+- **Change**: La tabla de vídeo pasa a la versión 2 (`$BE42`, macro nueva
+  `rom_vc_version()`). Las direcciones no cambian.
+- **Probado** en la placa con el core de 8+8 paletas (ejemplo `novedades` de
+  videocore-6502-cc65).
 
 ### v3.2.3 (2026-11-30)
 - **Fix**: Al arrancar podía salir `Error SD: 03` con una tarjeta buena: si no

@@ -1,4 +1,4 @@
-# Monitor 6502 v3.2.3
+# Monitor 6502 v3.3.0
 
 > Desde la v2.9.2 el código está en [src/monitor.s](../../src/monitor.s), en
 > ensamblador. Esta carpeta solo conserva la documentación.

@@ -14,6 +14,8 @@ import sys
 
 BASE = 0xBE40
 SLOTS = 63
+# Version de la tabla ($BE42): 1 = monitor v2.8.0+; 2 = v3.3.0+ (8+8 paletas)
+VC_VERSION = 2
 
 # (funcion, bytes que el llamante deja en la pila cc65; el ultimo parametro va en A/X)
 FUNCS = [
@@ -92,6 +94,11 @@ def header():
     (*(const uint8_t*)0x%04X == 0x56 && *(const uint8_t*)0x%04X == 0x43 && \\
      *(const uint8_t*)0x%04X != 0)
 
+/* Version de la tabla: 1 = monitor v2.8.0+; 2 = v3.3.0+, con las rutinas de
+ * 8+8 paletas (paleta 0-7 en pal_set/pal_load/put_str_pal y bit 3 de FLAGS
+ * respetado en sprite16_set) */
+#define rom_vc_version()  (*(const uint8_t*)0x%04X)
+
 /* Para rom_vc_sprite_set */
 typedef struct {
     uint8_t  x_lo, y, tile, flags, coll;
@@ -103,7 +110,7 @@ typedef struct {
 } rom_vc_box_t;
 
 /* --- Direcciones --- */
-""" % (BASE, BASE, BASE + 1, BASE + 2)
+""" % (BASE, BASE, BASE + 1, BASE + 2, BASE + 2)
     for i, (n, k) in enumerate(FUNCS):
         h += "#define ROMAPI_VC_%s0x%04X\n" % (n.upper().ljust(21), addr(i))
     h += "\n/* --- Llamadas --- */\n"
@@ -153,7 +160,7 @@ def main():
     aviso = "; GENERADO por scripts/gen_romvideo.py: no editar a mano\n"
 
     t = aviso + "; Tabla de saltos de video, fija en $%04X (firma \"VC\" + version)\n" % BASE
-    t += '.segment "VCTAB"\n        .byte "VC", 1\n'
+    t += '.segment "VCTAB"\n        .byte "VC", %d\n' % VC_VERSION
     for i, (n, k) in enumerate(FUNCS):
         t += "        .import _vc_%s\n        jmp _vc_%s%s; $%04X\n" % (
             n, n, " " * (24 - len(n)), addr(i))
