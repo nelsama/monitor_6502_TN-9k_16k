@@ -7,7 +7,7 @@
  * 
  * JUMP TABLE: $BF00 - $BF86 (45 funciones) y $BF8E - $BF9F (6, carpetas)
  * MAGIC:      $BF87 - "ROMAPI" + version (7 bytes; $31 = v3.1.0, $32 = v3.2.0)
- * VIDEO:      $BE40 - "VC" + tabla de 50 funciones (v2.8.0+, ver seccion 4)
+ * VIDEO:      $BE40 - "VC" + tabla de 52 funciones (v2.8.0+, ver seccion 4)
  * 
  * 
  *   CONVENCIN DE LLAMADA (CC65):                         
@@ -552,9 +552,22 @@ typedef struct {
 /* Novedades del core de video (las constantes VC_* estan en el video.h de
  * videocore-6502-cc65):
  *
- * - Patrones de sprite: 128 (0-127) desde fpga-6502-16k e4c959b.
- *   rom_vc_load_spr_pattern acepta 0-127 y rom_vc_clear_spr_patterns borra
- *   los 128 (monitor v3.2.2).
+ * - Patrones de sprite: 256 (0-255) con el core de 512 tiles; 128 desde
+ *   fpga-6502-16k e4c959b. rom_vc_load_spr_pattern acepta 0-255 y
+ *   rom_vc_clear_spr_patterns borra los 256 (monitor v3.4.0; 128 en v3.2.2).
+ *
+ * - 512 tiles de fondo en dos bancos de 256 (monitor v3.4.0, tabla de video
+ *   version 3). El banco de cada celda es el bit 3 del atributo
+ *   (VC_ATTR_BANK1 = $08); la celda guarda los 8 bits bajos del tile.
+ *   rom_vc_load_bg_pattern_bank(banco, tile, plan0, plan1) y
+ *   rom_vc_load_tiles_bank(banco, base, count, pat0, pat1) cargan en el banco
+ *   elegido (0 = tiles 0-255, 1 = 256-511; tile/base es el indice dentro del
+ *   banco y load_tiles_bank no cruza de banco: base + count <= 256).
+ *   rom_vc_load_bg_pattern y rom_vc_load_tiles siguen cargando el banco 0.
+ *   rom_vc_clear_bg_patterns borra los dos bancos. Comprobar
+ *   rom_vc_version() >= 3 antes de usar las dos funciones nuevas.
+ *   La fuente vive en el banco 0 ($20-$7F): el banco 1 esta libre entero y el
+ *   setup (rom_vc_clear_vram) no lo toca.
  *
  * - 8 paletas de fondo y 8 de sprite (monitor v3.3.0). PAL_PTR ($D813) es de
  *   6 bits: 0-15 fondo 0-3, 16-31 sprite 0-3, 32-47 fondo 4-7, 48-63
@@ -567,12 +580,14 @@ typedef struct {
  *
  * - Atributo de celda (monitor v3.3.0): bits 2:0 = paleta (0-7), bit 4 =
  *   SOLIDO, bit 5 = FLIP_X, bit 6 = FLIP_Y, bit 7 = PRIO (la celda tapa a
- *   los sprites); bit 3 reservado. rom_vc_set_cell_attr(col, fila, paleta,
- *   flags) los combina (flags = bits 7:4).
+ *   los sprites); bit 3 = BANK1 (v3.4.0). rom_vc_set_cell_attr(col, fila,
+ *   paleta, flags) calcula (flags & $F8) | (paleta & $07); hasta la v3.3.0
+ *   era (flags & $F0) | (paleta & $0F) y perdia BANK1.
  *
  * Con un bitstream anterior (4+4 paletas, sin flips de tile) esos bits se
  * ignoran: las paletas 4-7 se ven como 0-3, y como su PAL_PTR era de 5 bits,
- * escribir las paletas 4-7 pisa las 0-3. */
+ * escribir las paletas 4-7 pisa las 0-3. Con un bitstream de un solo banco,
+ * BANK1 se ignora y cargar el banco 1 pisa los mismos tiles del banco 0. */
 
 /* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */
 /* ===========================================================================
@@ -599,7 +614,10 @@ typedef struct {
 
 /* Version de la tabla: 1 = monitor v2.8.0+; 2 = v3.3.0+, con las rutinas de
  * 8+8 paletas (paleta 0-7 en pal_set/pal_load/put_str_pal y bit 3 de FLAGS
- * respetado en sprite16_set) */
+ * respetado en sprite16_set); 3 = v3.4.0+, con 512 tiles en 2 bancos
+ * (rom_vc_load_bg_pattern_bank, rom_vc_load_tiles_bank) y 256 patrones de
+ * sprite. Comprobar rom_vc_version() >= 3 antes de usar las dos nuevas: en
+ * una ROM anterior su entrada no hace nada. */
 #define rom_vc_version()  (*(const uint8_t*)0xBE42)
 
 /* Para rom_vc_sprite_set */
@@ -663,6 +681,8 @@ typedef struct {
 #define ROMAPI_VC_BOX_CONTAINS         0xBED0
 #define ROMAPI_VC_SPRITE16_SET         0xBED3
 #define ROMAPI_VC_BOX_FROM_SPRITE      0xBED6
+#define ROMAPI_VC_LOAD_BG_PATTERN_BANK 0xBED9
+#define ROMAPI_VC_LOAD_TILES_BANK      0xBEDC
 
 /* --- Llamadas --- */
 #define rom_vc_wait_ready() \
@@ -818,6 +838,17 @@ typedef struct {
      *(volatile uint16_t*)0xF2 = (uint16_t)(x), \
      *(volatile uint16_t*)0xF4 = (uint16_t)(box), \
      ((void (*)(uint8_t))ROMAPI_VC_BOX_FROM_SPRITE)((uint8_t)(size)))
+#define rom_vc_load_bg_pattern_bank(banco, tile, plan0, plan1) \
+    (*(volatile uint16_t*)0xF0 = (uint16_t)(plan0), \
+     *(volatile uint8_t*)0xF2 = (uint8_t)(tile), \
+     *(volatile uint8_t*)0xF3 = (uint8_t)(banco), \
+     ((void (*)(uint16_t))ROMAPI_VC_LOAD_BG_PATTERN_BANK)((uint16_t)(plan1)))
+#define rom_vc_load_tiles_bank(banco, base, count, pat0, pat1) \
+    (*(volatile uint16_t*)0xF0 = (uint16_t)(pat0), \
+     *(volatile uint8_t*)0xF2 = (uint8_t)(count), \
+     *(volatile uint8_t*)0xF3 = (uint8_t)(base), \
+     *(volatile uint8_t*)0xF4 = (uint8_t)(banco), \
+     ((void (*)(uint16_t))ROMAPI_VC_LOAD_TILES_BANK)((uint16_t)(pat1)))
 /* VIDEO-FIN */
 
 #endif /* ROMAPI_H */

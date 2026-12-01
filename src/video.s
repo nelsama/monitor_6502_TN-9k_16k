@@ -38,7 +38,9 @@ AREA_TILEMAP    = $00
 AREA_ATTR       = $40
 AREA_PAT_BG0    = $80
 AREA_PAT_BG1    = $A0
-AREA_OAM        = $C0
+AREA_PAT_BG0_B1 = $90                   ; patrones de fondo, banco 1 (tiles 256-511)
+AREA_PAT_BG1_B1 = $B0
+AREA_OAM       = $C0
 AREA_PAT_SPR0   = $C8
 AREA_PAT_SPR1   = $E8
 
@@ -288,12 +290,14 @@ _vc_cell:
 @ok:    rts
 
 ; void vc_set_cell_attr(uint8_t col, uint8_t row, uint8_t paleta, uint8_t flags)
+;   atributo = (flags & $F8) | (paleta & $07)
+;   flags = VC_ATTR_* (PRIO, FLIP_Y, FLIP_X, SOLID y BANK1 = bits 7:3)
         .export _vc_set_cell_attr
 _vc_set_cell_attr:
-        and #$F0
+        and #$F8
         sta tmp1
         lda $F0
-        and #$0F
+        and #$07
         ora tmp1
         ldy $F1
         sty VC_ROW
@@ -322,14 +326,22 @@ _vc_clear_attr:
         jmp vc_fill
 
 ; void vc_clear_bg_patterns(void)   OJO: borra la fuente ($20-$7F)
-;   El plano 0 solo carga el temporal del core (0); el plano 1 graba la palabra.
+;   Borra los dos bancos (512 tiles). El plano 0 solo carga el temporal del
+;   core (0); el plano 1 graba la palabra. Con un bitstream de un solo banco,
+;   las areas $90/$B0 caen sobre $80/$A0 y solo vuelven a escribir ceros.
         .export _vc_clear_bg_patterns
 _vc_clear_bg_patterns:
-        lda #0
+        lda #0                  ; vc_fill conserva A
         ldx #AREA_PAT_BG0
         ldy #8
         jsr vc_fill
-        ldx #AREA_PAT_BG1       ; A sigue a 0
+        ldx #AREA_PAT_BG1
+        ldy #8
+        jsr vc_fill
+        ldx #AREA_PAT_BG0_B1    ; banco 1 (tiles 256-511)
+        ldy #8
+        jsr vc_fill
+        ldx #AREA_PAT_BG1_B1
         ldy #8
         jmp vc_fill
 
@@ -354,17 +366,17 @@ _vc_clear_oam:
         bne @loop
         rts
 
-; void vc_clear_spr_patterns(void)   1024 palabras por plano (128 patrones)
-;   Con un bitstream antiguo de 64 patrones, las paginas 2-3 se pliegan sobre
-;   0-1 y solo vuelven a escribir ceros.
+; void vc_clear_spr_patterns(void)   2048 palabras por plano (256 patrones)
+;   Con un bitstream antiguo de 64 o 128 patrones, las paginas de mas se
+;   pliegan sobre las primeras y solo vuelven a escribir ceros.
         .export _vc_clear_spr_patterns
 _vc_clear_spr_patterns:
-        lda #0
+        lda #0                  ; vc_fill conserva A
         ldx #AREA_PAT_SPR0
-        ldy #4
+        ldy #8
         jsr vc_fill
         ldx #AREA_PAT_SPR1
-        ldy #4
+        ldy #8
         jmp vc_fill
 
 ; void vc_clear_vram(void)
@@ -446,14 +458,24 @@ _vc_free_cell:
 
 ; void vc_load_bg_pattern(uint8_t tile, const uint8_t *plan0, const uint8_t *plan1)
 ; void vc_load_spr_pattern(uint8_t spr, const uint8_t *plan0, const uint8_t *plan1)
-;   spr = 0-127 (desde el core de 128 patrones; 64-127 van en el bit 1 de $D801)
-        .export _vc_load_bg_pattern, _vc_load_spr_pattern
+; void vc_load_bg_pattern_bank(uint8_t banco, uint8_t tile,
+;                              const uint8_t *plan0, const uint8_t *plan1)
+;   spr = 0-255 (core de 256 patrones; los 3 bits altos del indice van en los
+;   bits 2:0 de $D801). banco 0 = tiles 0-255 (area $80/$A0), 1 = tiles
+;   256-511 ($90/$B0); vc_load_bg_pattern() es el banco 0.
+        .export _vc_load_bg_pattern, _vc_load_spr_pattern, _vc_load_bg_pattern_bank
+_vc_load_bg_pattern_bank:
+        pha
+        lda $F3                 ; banco
+        jsr vc_bank_a
+        pla
+        jmp lbp_y
 _vc_load_spr_pattern:
         ldy #AREA_PAT_SPR0 >> 3
         SKIP2
 _vc_load_bg_pattern:
         ldy #AREA_PAT_BG0 >> 3
-        sty tmp1
+lbp_y:  sty tmp1
         sta ptr2                ; plano 1
         stx ptr2+1
         lda $F0
@@ -463,6 +485,7 @@ _vc_load_bg_pattern:
         lda $F2                ; indice
         ldy tmp1
 ; vc_patwr: A = indice, Y = area>>3, ptr1/ptr2 = planos. Destruye tmp1.
+;   El indice (0-255) * 8 ocupa 11 bits: los 3 altos van a $D801 bits 2:0.
 ;   area|dir_alta = (area>>3):indice << 3 ; dir_baja = indice << 3 (0 en 2:0)
 vc_patwr:
         sty tmp1
@@ -490,8 +513,20 @@ vc_patwr:
 
 ; void vc_load_tiles(uint8_t tile_base, uint8_t count,
 ;                    const uint8_t *pat0, const uint8_t *pat1)
-        .export _vc_load_tiles
+; void vc_load_tiles_bank(uint8_t banco, uint8_t tile_base, uint8_t count,
+;                         const uint8_t *pat0, const uint8_t *pat1)
+;   banco 0 = tiles 0-255, banco 1 = tiles 256-511. vc_load_tiles() = banco 0.
+;   No cruza de banco: tile_base + count debe ser <= 256.
+        .export _vc_load_tiles, _vc_load_tiles_bank
+_vc_load_tiles_bank:
+        pha
+        lda $F4                 ; banco
+        jsr vc_bank_a
+        pla
+        jmp lt_y
 _vc_load_tiles:
+        ldy #AREA_PAT_BG0 >> 3
+lt_y:   sty ptr3                ; area>>3 del banco
         sta ptr2
         stx ptr2+1
         lda $F0
@@ -505,7 +540,7 @@ _vc_load_tiles:
         lda tmp2
         beq @fin
 @loop:  lda ptr4
-        ldy #AREA_PAT_BG0 >> 3
+        ldy ptr3
         jsr vc_patwr
         ldx #2                  ; ptr2 y luego ptr1 += 8 (son contiguos)
 @add:   lda ptr1,x
@@ -521,6 +556,15 @@ _vc_load_tiles:
         dec tmp2
         bne @loop
 @fin:   rts
+
+; vc_bank_a: A = banco (bit 0) -> Y = area>>3 de sus patrones de fondo.
+;   Conserva X.
+vc_bank_a:
+        ldy #AREA_PAT_BG0 >> 3
+        lsr a
+        bcc @b0
+        ldy #AREA_PAT_BG0_B1 >> 3
+@b0:    rts
 
 ; void vc_oam_put(uint8_t spr, uint8_t field, uint8_t data)
 ;

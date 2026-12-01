@@ -14,8 +14,9 @@ import sys
 
 BASE = 0xBE40
 SLOTS = 63
-# Version de la tabla ($BE42): 1 = monitor v2.8.0+; 2 = v3.3.0+ (8+8 paletas)
-VC_VERSION = 2
+# Version de la tabla ($BE42): 1 = monitor v2.8.0+; 2 = v3.3.0+ (8+8 paletas);
+# 3 = v3.4.0+ (512 tiles en 2 bancos y 256 patrones de sprite)
+VC_VERSION = 3
 
 # (funcion, bytes que el llamante deja en la pila cc65; el ultimo parametro va en A/X)
 FUNCS = [
@@ -35,6 +36,8 @@ FUNCS = [
     ("pal_load", 3), ("set_cell_attr", 3),
     ("put_str_pal", 4), ("load_tiles", 4), ("sprite_move", 4),
     ("box_contains", 4), ("sprite16_set", 5), ("box_from_sprite", 6),
+    # tabla version 3 (monitor v3.4.0)
+    ("load_bg_pattern_bank", 4), ("load_tiles_bank", 5),
 ]
 
 # Firmas para romapi.h: (retorno, parametros). b = 8 bits, w = 16 bits, p = puntero
@@ -64,6 +67,8 @@ SIGS = {
     "box_contains": ("b", "p:box w:px w:py"),
     "sprite16_set": ("", "b:first w:x b:y b:tile0 b:flags"),
     "box_from_sprite": ("", "p:box w:x w:y b:size"),
+    "load_bg_pattern_bank": ("", "b:banco b:tile p:plan0 p:plan1"),
+    "load_tiles_bank": ("", "b:banco b:base b:count p:pat0 p:pat1"),
 }
 CTYPE = {"b": "uint8_t", "w": "uint16_t", "p": "uint16_t", "": "void"}
 INI = "/* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */"
@@ -96,7 +101,10 @@ def header():
 
 /* Version de la tabla: 1 = monitor v2.8.0+; 2 = v3.3.0+, con las rutinas de
  * 8+8 paletas (paleta 0-7 en pal_set/pal_load/put_str_pal y bit 3 de FLAGS
- * respetado en sprite16_set) */
+ * respetado en sprite16_set); 3 = v3.4.0+, con 512 tiles en 2 bancos
+ * (rom_vc_load_bg_pattern_bank, rom_vc_load_tiles_bank) y 256 patrones de
+ * sprite. Comprobar rom_vc_version() >= 3 antes de usar las dos nuevas: en
+ * una ROM anterior su entrada no hace nada. */
 #define rom_vc_version()  (*(const uint8_t*)0x%04X)
 
 /* Para rom_vc_sprite_set */

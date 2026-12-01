@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.3.0 - Tang Nano 9K
+# Monitor 6502 v3.4.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -17,7 +17,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
 - ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
-- ✅ **Vídeo en ROM**: 50 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
+- ✅ **Vídeo en ROM**: 52 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
 - ✅ **Ayuda contextual** por comando (`H cmd`)
@@ -177,7 +177,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.3.0 ---
+--- Monitor 6502 v3.4.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.3.0 ---
+   --- Monitor 6502 v3.4.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -464,7 +464,7 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | Tabla | Dirección | Funciones | Firma |
 |-------|-----------|:---------:|-------|
 | Sistema | `$BF00-$BF86` | 45 | `ROMAPI` en `$BF87` |
-| Vídeo (v2.8.0+) | `$BE40-$BEFF` | 50 (13 entradas libres) | `VC` en `$BE40` |
+| Vídeo (v2.8.0+) | `$BE40-$BEFF` | 52 (11 entradas libres) | `VC` en `$BE40` |
 
 ### Funciones del sistema
 
@@ -649,13 +649,14 @@ Ninguna función conserva A, X ni Y. Los detalles están en
 Desde la v2.8.0 la ROM incluye las funciones de `videocore-6502-cc65`. La tabla
 empieza con la firma `VC` y la versión (`$BE40-$BE42`); cada función es un
 `JMP` de 3 bytes a partir de `$BE43`. Las direcciones están en
-[src/vctable.s](src/vctable.s) y no cambian entre versiones; quedan 13
+[src/vctable.s](src/vctable.s) y no cambian entre versiones; quedan 11
 entradas reservadas.
 
 | Versión de la tabla (`$BE42`, `rom_vc_version()`) | Monitor | Qué añade |
 |---|---|---|
 | 1 | v2.8.0 | las 50 funciones |
 | 2 | v3.3.0 | rutinas para el core de **8+8 paletas** y atributo de celda completo |
+| 3 | v3.4.0 | **512 tiles** en dos bancos y **256 patrones de sprite**: `vc_load_bg_pattern_bank` y `vc_load_tiles_bank` (`$BED9`, `$BEDC`) |
 
 **Core con 8+8 paletas (tabla versión 2):**
 
@@ -676,7 +677,27 @@ entradas reservadas.
   paletas 4-7 se ven como 0-3, y como su `PAL_PTR` era de 5 bits, escribir las
   paletas 4-7 pisa las 0-3. Las paletas 0-3 funcionan igual que antes.
 
-**En C, solo con `romapi.h`:** las 50 funciones están como macros `rom_vc_*`,
+**Core con 512 tiles y 256 patrones de sprite (tabla versión 3):**
+
+- **512 tiles de fondo** en dos bancos de 256. La celda guarda los 8 bits bajos
+  del tile y el **bit 3 del atributo** (`VC_ATTR_BANK1`, `$08`) elige el banco.
+  Los patrones del banco 1 están en las áreas `$90`/`$B0` (planos 0/1).
+- `vc_load_bg_pattern_bank(banco, tile, *plan0, *plan1)` y
+  `vc_load_tiles_bank(banco, base, count, *pat0, *pat1)` cargan en el banco
+  elegido (0 = tiles 0-255, 1 = 256-511; `base + count` <= 256). Las de siempre
+  siguen cargando el banco 0. Comprobar `rom_vc_version() >= 3` antes de usarlas:
+  en una ROM anterior su entrada no hace nada.
+- `vc_set_cell_attr` calcula `(flags & $F8) | (paleta & $07)`: hasta la v3.3.0
+  era `(flags & $F0) | (paleta & $0F)`, que perdía `VC_ATTR_BANK1`.
+- `vc_clear_bg_patterns` borra los dos bancos y `vc_clear_spr_patterns` los 256
+  patrones de sprite. `vc_load_spr_pattern` acepta 0-255.
+- La fuente está en el banco 0 (`$20-$7F`): el banco 1 queda libre entero y el
+  setup (`vc_clear_vram`) no lo toca.
+- **Con un bitstream de un solo banco** `VC_ATTR_BANK1` se ignora, cargar el
+  banco 1 pisa los mismos tiles del banco 0 y los patrones de sprite 128-255
+  caen sobre 0-127.
+
+**En C, solo con `romapi.h`:** las 52 funciones están como macros `rom_vc_*`,
 sin enlazar ninguna librería:
 
 ```c
@@ -737,8 +758,8 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BE52` | `vc_clear_vram()` |
 | `$BE55` | `vc_text_init()` |
 | `$BE58` | `vc_clear_attr()` |
-| `$BE5B` | `vc_clear_bg_patterns()` |
-| `$BE5E` | `vc_clear_spr_patterns()`: borra los 128 patrones de sprite (64 hasta la v3.2.1) |
+| `$BE5B` | `vc_clear_bg_patterns()`: borra los dos bancos (512 tiles; 256 hasta la v3.3.0) |
+| `$BE5E` | `vc_clear_spr_patterns()`: borra los 256 patrones de sprite (128 hasta la v3.3.0) |
 | `$BE61` | `vc_clear_oam()` |
 | `$BE64` | `vc_solid_hit()` |
 | `$BE67` | `vc_set_font_color(color)` |
@@ -769,17 +790,19 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BEB2` | `vc_oam_put(spr, field, data)` |
 | `$BEB5` | `vc_box_overlap(*a, *b)` |
 | `$BEB8` | `vc_write(area, addr, data)` |
-| `$BEBB` | `vc_load_bg_pattern(tile, *plan0, *plan1)` |
-| `$BEBE` | `vc_load_spr_pattern(spr, *plan0, *plan1)`: spr = 0-127 (core de 128 patrones) |
+| `$BEBB` | `vc_load_bg_pattern(tile, *plan0, *plan1)`: banco 0 |
+| `$BEBE` | `vc_load_spr_pattern(spr, *plan0, *plan1)`: spr = 0-255 (core de 256 patrones) |
 | `$BEC1` | `vc_pal_load(entrada, *colores, count)` |
-| `$BEC4` | `vc_set_cell_attr(col, row, pal, flags)` |
+| `$BEC4` | `vc_set_cell_attr(col, row, pal, flags)`: `(flags & $F8) \| (pal & $07)` |
 | `$BEC7` | `vc_put_str_pal(col, row, *str, pal)` |
-| `$BECA` | `vc_load_tiles(base, count, *pat0, *pat1)` |
+| `$BECA` | `vc_load_tiles(base, count, *pat0, *pat1)`: banco 0 |
 | `$BECD` | `vc_sprite_move(spr, x, y, flags)` |
 | `$BED0` | `vc_box_contains(*box, px, py)` |
 | `$BED3` | `vc_sprite16_set(first, x, y, tile0, flags)` |
 | `$BED6` | `vc_box_from_sprite(*box, x, y, size)` |
-| `$BED9-$BEFF` | *reservadas (no hacen nada)* |
+| `$BED9` | `vc_load_bg_pattern_bank(banco, tile, *plan0, *plan1)` (v3.4.0) |
+| `$BEDC` | `vc_load_tiles_bank(banco, base, count, *pat0, *pat1)` (v3.4.0) |
+| `$BEDF-$BEFF` | *reservadas (no hacen nada)* |
 
 ---
 
@@ -822,6 +845,20 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.4.0 (2026-12-01)
+- **Feature**: Rutinas de vídeo para el core de **512 tiles** (dos bancos) y
+  **256 patrones de sprite** (videocore-6502-cc65): `vc_load_bg_pattern_bank`
+  (`$BED9`) y `vc_load_tiles_bank` (`$BEDC`), en dos entradas que estaban
+  reservadas. Ver [Vídeo en ROM](#vídeo-en-rom-be40).
+- **Change**: `vc_clear_bg_patterns` borra los dos bancos y
+  `vc_clear_spr_patterns` los 256 patrones de sprite.
+- **Fix**: `vc_set_cell_attr` perdía el bit 3 de los flags (`VC_ATTR_BANK1`) y
+  una paleta mayor que 7 podía activarlo; ahora es `(flags & $F8) | (paleta & $07)`.
+- **Change**: La tabla de vídeo pasa a la versión 3 (`$BE42`). Las direcciones
+  de siempre no cambian.
+- **Probado** en el emulador de Python (escrituras a la VRAM de las rutinas
+  nuevas y cambiadas, paletas y FAT); falta probarlo en la placa.
 
 ### v3.3.0 (2026-11-30)
 - **Feature**: Rutinas de vídeo para el core de **8+8 paletas** y atributo de celda
