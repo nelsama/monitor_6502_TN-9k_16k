@@ -616,8 +616,12 @@ typedef struct {
  * 8+8 paletas (paleta 0-7 en pal_set/pal_load/put_str_pal y bit 3 de FLAGS
  * respetado en sprite16_set); 3 = v3.4.0+, con 512 tiles en 2 bancos
  * (rom_vc_load_bg_pattern_bank, rom_vc_load_tiles_bank) y 256 patrones de
- * sprite. Comprobar rom_vc_version() >= 3 antes de usar las dos nuevas: en
- * una ROM anterior su entrada no hace nada. */
+ * sprite; 4 = v3.5.0+, con la tabla de scroll por linea
+ * (rom_vc_line_scroll_enable/set/load/fill) y la OAM sombra
+ * (rom_vc_oam_dma, rom_vc_oam_commit). Comprobar rom_vc_version() >= 3 (o >= 4) antes de usar
+ * las funciones de esa version: en una ROM anterior su entrada no hace nada.
+ * Las de la version 4 necesitan ademas el core de video con tabla por linea y
+ * OAM sombra: en uno anterior escriben registros que no existen. */
 #define rom_vc_version()  (*(const uint8_t*)0xBE42)
 
 /* Para rom_vc_sprite_set */
@@ -683,6 +687,12 @@ typedef struct {
 #define ROMAPI_VC_BOX_FROM_SPRITE      0xBED6
 #define ROMAPI_VC_LOAD_BG_PATTERN_BANK 0xBED9
 #define ROMAPI_VC_LOAD_TILES_BANK      0xBEDC
+#define ROMAPI_VC_LINE_SCROLL_ENABLE   0xBEDF
+#define ROMAPI_VC_OAM_DMA              0xBEE2
+#define ROMAPI_VC_LINE_SCROLL_FILL     0xBEE5
+#define ROMAPI_VC_LINE_SCROLL_SET      0xBEE8
+#define ROMAPI_VC_LINE_SCROLL_LOAD     0xBEEB
+#define ROMAPI_VC_OAM_COMMIT           0xBEEE
 
 /* --- Llamadas --- */
 #define rom_vc_wait_ready() \
@@ -849,6 +859,24 @@ typedef struct {
      *(volatile uint8_t*)0xF3 = (uint8_t)(base), \
      *(volatile uint8_t*)0xF4 = (uint8_t)(banco), \
      ((void (*)(uint16_t))ROMAPI_VC_LOAD_TILES_BANK)((uint16_t)(pat1)))
+#define rom_vc_line_scroll_enable(ejes) \
+    (((void (*)(uint8_t))ROMAPI_VC_LINE_SCROLL_ENABLE)((uint8_t)(ejes)))
+#define rom_vc_oam_dma(oam) \
+    (((void (*)(uint16_t))ROMAPI_VC_OAM_DMA)((uint16_t)(oam)))
+#define rom_vc_line_scroll_fill(eje, valor) \
+    (*(volatile uint8_t*)0xF0 = (uint8_t)(eje), \
+     ((void (*)(uint16_t))ROMAPI_VC_LINE_SCROLL_FILL)((uint16_t)(valor)))
+#define rom_vc_line_scroll_set(eje, linea, valor) \
+    (*(volatile uint8_t*)0xF0 = (uint8_t)(linea), \
+     *(volatile uint8_t*)0xF1 = (uint8_t)(eje), \
+     ((void (*)(uint16_t))ROMAPI_VC_LINE_SCROLL_SET)((uint16_t)(valor)))
+#define rom_vc_line_scroll_load(eje, primera, cuantas, valores) \
+    (*(volatile uint8_t*)0xF0 = (uint8_t)(cuantas), \
+     *(volatile uint8_t*)0xF1 = (uint8_t)(primera), \
+     *(volatile uint8_t*)0xF2 = (uint8_t)(eje), \
+     ((void (*)(uint16_t))ROMAPI_VC_LINE_SCROLL_LOAD)((uint16_t)(valores)))
+#define rom_vc_oam_commit() \
+    (((void (*)(void))ROMAPI_VC_OAM_COMMIT)())
 /* VIDEO-FIN */
 
 #endif /* ROMAPI_H */

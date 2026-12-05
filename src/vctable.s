@@ -1,7 +1,7 @@
 ; GENERADO por scripts/gen_romvideo.py: no editar a mano
 ; Tabla de saltos de video, fija en $BE40 (firma "VC" + version)
 .segment "VCTAB"
-        .byte "VC", 3
+        .byte "VC", 4
         .import _vc_wait_ready
         jmp _vc_wait_ready              ; $BE43
         .import _vc_wait_vblank
@@ -106,8 +106,20 @@
         jmp _vc_load_bg_pattern_bank    ; $BED9
         .import _vc_load_tiles_bank
         jmp _vc_load_tiles_bank         ; $BEDC
+        .import _vc_line_scroll_enable
+        jmp _vc_line_scroll_enable      ; $BEDF
+        .import _vc_oam_dma
+        jmp _vc_oam_dma                 ; $BEE2
+        .import _vc_line_scroll_fill
+        jmp _vc_line_scroll_fill        ; $BEE5
+        .import _vc_line_scroll_set
+        jmp _vc_line_scroll_set         ; $BEE8
+        .import _vc_line_scroll_load
+        jmp _vc_line_scroll_load        ; $BEEB
+        .import _vc_oam_commit
+        jmp _vc_oam_commit              ; $BEEE
 ; entradas reservadas: no hacen nada
-        .repeat 11
+        .repeat 5
         jmp reserved
         .endrepeat
 .segment "CODE"

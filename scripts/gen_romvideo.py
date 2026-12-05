@@ -15,8 +15,9 @@ import sys
 BASE = 0xBE40
 SLOTS = 63
 # Version de la tabla ($BE42): 1 = monitor v2.8.0+; 2 = v3.3.0+ (8+8 paletas);
-# 3 = v3.4.0+ (512 tiles en 2 bancos y 256 patrones de sprite)
-VC_VERSION = 3
+# 3 = v3.4.0+ (512 tiles en 2 bancos y 256 patrones de sprite); 4 = v3.5.0+
+# (tabla de scroll por linea, OAM sombra y 16 sprites por linea)
+VC_VERSION = 4
 
 # (funcion, bytes que el llamante deja en la pila cc65; el ultimo parametro va en A/X)
 FUNCS = [
@@ -38,6 +39,9 @@ FUNCS = [
     ("box_contains", 4), ("sprite16_set", 5), ("box_from_sprite", 6),
     # tabla version 3 (monitor v3.4.0)
     ("load_bg_pattern_bank", 4), ("load_tiles_bank", 5),
+    # tabla version 4 (monitor v3.5.0)
+    ("line_scroll_enable", 0), ("oam_dma", 0), ("line_scroll_fill", 1),
+    ("line_scroll_set", 2), ("line_scroll_load", 3), ("oam_commit", 0),
 ]
 
 # Firmas para romapi.h: (retorno, parametros). b = 8 bits, w = 16 bits, p = puntero
@@ -69,6 +73,10 @@ SIGS = {
     "box_from_sprite": ("", "p:box w:x w:y b:size"),
     "load_bg_pattern_bank": ("", "b:banco b:tile p:plan0 p:plan1"),
     "load_tiles_bank": ("", "b:banco b:base b:count p:pat0 p:pat1"),
+    "line_scroll_enable": ("", "b:ejes"), "oam_dma": ("", "p:oam"), "oam_commit": ("", ""),
+    "line_scroll_fill": ("", "b:eje w:valor"),
+    "line_scroll_set": ("", "b:eje b:linea w:valor"),
+    "line_scroll_load": ("", "b:eje b:primera b:cuantas p:valores"),
 }
 CTYPE = {"b": "uint8_t", "w": "uint16_t", "p": "uint16_t", "": "void"}
 INI = "/* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */"
@@ -103,8 +111,12 @@ def header():
  * 8+8 paletas (paleta 0-7 en pal_set/pal_load/put_str_pal y bit 3 de FLAGS
  * respetado en sprite16_set); 3 = v3.4.0+, con 512 tiles en 2 bancos
  * (rom_vc_load_bg_pattern_bank, rom_vc_load_tiles_bank) y 256 patrones de
- * sprite. Comprobar rom_vc_version() >= 3 antes de usar las dos nuevas: en
- * una ROM anterior su entrada no hace nada. */
+ * sprite; 4 = v3.5.0+, con la tabla de scroll por linea
+ * (rom_vc_line_scroll_enable/set/load/fill) y la OAM sombra
+ * (rom_vc_oam_dma, rom_vc_oam_commit). Comprobar rom_vc_version() >= 3 (o >= 4) antes de usar
+ * las funciones de esa version: en una ROM anterior su entrada no hace nada.
+ * Las de la version 4 necesitan ademas el core de video con tabla por linea y
+ * OAM sombra: en uno anterior escriben registros que no existen. */
 #define rom_vc_version()  (*(const uint8_t*)0x%04X)
 
 /* Para rom_vc_sprite_set */

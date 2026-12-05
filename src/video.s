@@ -33,6 +33,12 @@ VID_PAL_HI      = VID_BASE + $15
 VID_SETUP       = VID_BASE + $16
 VID_SETUP_ST    = VID_BASE + $17
 VID_FONT_COLOR  = VID_BASE + $18
+VID_LS_CTRL     = VID_BASE + $19        ; tabla de scroll por linea: control
+VID_LS_LINE     = VID_BASE + $1A        ;   linea a escribir (avanza sola)
+VID_LS_LO       = VID_BASE + $1B        ;   valor bits 7:0
+VID_LS_HI       = VID_BASE + $1C        ;   bits 2:0 + bit 7 (tabla Y): escribe
+VID_OAM_COMMIT  = VID_BASE + $1D        ; copiar la OAM sombra a la OAM en el proximo VBLANK
+VID_OAM_SHADOW  = $D900                 ; OAM sombra: 160 bytes de lectura y escritura ($D900-$D99F)
 
 AREA_TILEMAP    = $00
 AREA_ATTR       = $40
@@ -989,4 +995,113 @@ _vc_write:
         sta VID_ADDR_HI
         pla
         sta VID_DATA
+        rts
+
+; ============================================================================
+; Tabla de scroll por linea ($D819-$D81C) y OAM sombra ($D900-$D99F, $D81D)
+; (tabla de video version 4, monitor v3.5.0)
+; ============================================================================
+
+; void vc_line_scroll_enable(uint8_t ejes)   VC_LS_X (1) | VC_LS_Y (2), 0 = apagada
+        .export _vc_line_scroll_enable
+_vc_line_scroll_enable:
+        and #$03
+        sta VID_LS_CTRL
+        rts
+
+; ls_sel: A = eje (VC_LS_X = 1, VC_LS_Y = 2) -> tmp2 = $80 (tabla Y) o $00 (X)
+ls_sel:
+        and #$02
+        beq @x
+        lda #$80
+@x:     sta tmp2
+        rts
+
+; ls_put: escribe ptr1 (valor, 11 bits) en la entrada actual de la tabla tmp2.
+;   No toca Y.
+ls_put:
+        lda ptr1
+        sta VID_LS_LO
+        lda ptr1+1
+        and #$07
+        ora tmp2
+        sta VID_LS_HI           ; escribe y LS_LINE++
+        rts
+
+; void vc_line_scroll_set(uint8_t eje, uint8_t linea, uint16_t valor)
+;   A/X = valor, $F0 = linea, $F1 = eje
+        .export _vc_line_scroll_set
+_vc_line_scroll_set:
+        sta ptr1
+        stx ptr1+1
+        lda $F0
+        sta VID_LS_LINE
+        lda $F1
+        jsr ls_sel
+        jmp ls_put
+
+; void vc_line_scroll_fill(uint8_t eje, uint16_t valor)   las 256 entradas
+;   A/X = valor, $F0 = eje
+        .export _vc_line_scroll_fill
+_vc_line_scroll_fill:
+        sta ptr1
+        stx ptr1+1
+        lda $F0
+        jsr ls_sel
+        lda #0
+        sta VID_LS_LINE
+        tay                     ; 256 escrituras (LS_LINE satura en 255)
+@loop:  jsr ls_put
+        dey
+        bne @loop
+        rts
+
+; void vc_line_scroll_load(uint8_t eje, uint8_t primera, uint8_t cuantas,
+;                          const uint16_t *valores)
+;   A/X = valores, $F0 = cuantas, $F1 = primera, $F2 = eje
+        .export _vc_line_scroll_load
+_vc_line_scroll_load:
+        sta ptr2
+        stx ptr2+1
+        lda $F0
+        sta tmp1                ; cuantas
+        lda $F1
+        sta VID_LS_LINE         ; primera
+        lda $F2
+        jsr ls_sel
+        lda tmp1
+        beq @fin
+        ldy #0
+@loop:  lda (ptr2),y
+        sta VID_LS_LO
+        iny
+        lda (ptr2),y
+        and #$07
+        ora tmp2
+        sta VID_LS_HI
+        iny
+        bne @nc
+        inc ptr2+1              ; mas de 128 entradas: siguiente pagina
+@nc:    dec tmp1
+        bne @loop
+@fin:   rts
+
+; void vc_oam_dma(const vc_sprite_t *oam)   A/X = oam
+;   Copia los 160 bytes (32 sprites x 5 campos) a la OAM sombra ($D900) y pide
+;   la copia a la OAM, que el hardware hace al empezar el proximo VBLANK.
+; void vc_oam_commit(void)
+;   Solo pide la copia (para quien escribe la sombra directamente).
+        .export _vc_oam_dma, _vc_oam_commit
+_vc_oam_dma:
+        sta ptr1
+        stx ptr1+1
+        ldy #159
+@copia: lda (ptr1),y
+        sta VID_OAM_SHADOW,y
+        dey
+        bne @copia
+        lda (ptr1),y            ; Y = 0
+        sta VID_OAM_SHADOW
+_vc_oam_commit:
+        sta VID_OAM_COMMIT      ; cualquier valor: pide la copia
         rts

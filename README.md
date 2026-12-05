@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.4.0 - Tang Nano 9K
+# Monitor 6502 v3.5.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -17,7 +17,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
 - ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
-- ✅ **Vídeo en ROM**: 52 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
+- ✅ **Vídeo en ROM**: 58 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
 - ✅ **Ayuda contextual** por comando (`H cmd`)
@@ -177,7 +177,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.4.0 ---
+--- Monitor 6502 v3.5.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.4.0 ---
+   --- Monitor 6502 v3.5.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -464,7 +464,7 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 | Tabla | Dirección | Funciones | Firma |
 |-------|-----------|:---------:|-------|
 | Sistema | `$BF00-$BF86` | 45 | `ROMAPI` en `$BF87` |
-| Vídeo (v2.8.0+) | `$BE40-$BEFF` | 52 (11 entradas libres) | `VC` en `$BE40` |
+| Vídeo (v2.8.0+) | `$BE40-$BEFF` | 58 (5 entradas libres) | `VC` en `$BE40` |
 
 ### Funciones del sistema
 
@@ -657,6 +657,7 @@ entradas reservadas.
 | 1 | v2.8.0 | las 50 funciones |
 | 2 | v3.3.0 | rutinas para el core de **8+8 paletas** y atributo de celda completo |
 | 3 | v3.4.0 | **512 tiles** en dos bancos y **256 patrones de sprite**: `vc_load_bg_pattern_bank` y `vc_load_tiles_bank` (`$BED9`, `$BEDC`) |
+| 4 | v3.5.0 | **tabla de scroll por línea** y **OAM sombra**: `vc_line_scroll_enable`, `vc_oam_dma`, `vc_line_scroll_fill`, `vc_line_scroll_set`, `vc_line_scroll_load` y `vc_oam_commit` (`$BEDF`-`$BEEE`) |
 
 **Core con 8+8 paletas (tabla versión 2):**
 
@@ -693,11 +694,28 @@ entradas reservadas.
   patrones de sprite. `vc_load_spr_pattern` acepta 0-255.
 - La fuente está en el banco 0 (`$20-$7F`): el banco 1 queda libre entero y el
   setup (`vc_clear_vram`) no lo toca.
+
+**Core con tabla por línea, OAM sombra y 16 sprites por línea (tabla versión 4):**
+
+- **Tabla de scroll por línea** (`$D819`-`$D81C`): un scroll X y/o Y distinto en
+  cada una de las 240 líneas. `vc_line_scroll_enable(ejes)` la activa (`VC_LS_X` = 1,
+  `VC_LS_Y` = 2, se combinan; 0 = apagada); `vc_line_scroll_set`, `_load` y `_fill`
+  escriben las entradas (`eje` = `VC_LS_X` o `VC_LS_Y`).
+- **OAM sombra** (`$D900`-`$D99F`, lectura y escritura, y `$D81D`): una copia de los 32
+  sprites (160 bytes, formato `vc_sprite_t`) que el hardware pasa entera a la OAM
+  al empezar el próximo VBLANK cuando se escribe `$D81D`. El cambio es atómico (sin
+  sprites a medias) y el CPU no se para. `vc_oam_dma(*oam)` copia un array de RAM a
+  la sombra y pide la copia (~0,7 ms, en cualquier momento del frame);
+  `vc_oam_commit()` solo pide la copia, para quien usa la sombra directamente como su
+  tabla de sprites (se lee y se escribe como RAM).
+- **16 sprites por línea** en el hardware (antes 12): no cambia ninguna rutina.
+- Comprobar `rom_vc_version() >= 4` antes de usarlas, y tener el bitstream con estas
+  funciones: en uno anterior escriben registros que no existen.
 - **Con un bitstream de un solo banco** `VC_ATTR_BANK1` se ignora, cargar el
   banco 1 pisa los mismos tiles del banco 0 y los patrones de sprite 128-255
   caen sobre 0-127.
 
-**En C, solo con `romapi.h`:** las 52 funciones están como macros `rom_vc_*`,
+**En C, solo con `romapi.h`:** las 58 funciones están como macros `rom_vc_*`,
 sin enlazar ninguna librería:
 
 ```c
@@ -802,7 +820,13 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BED6` | `vc_box_from_sprite(*box, x, y, size)` |
 | `$BED9` | `vc_load_bg_pattern_bank(banco, tile, *plan0, *plan1)` (v3.4.0) |
 | `$BEDC` | `vc_load_tiles_bank(banco, base, count, *pat0, *pat1)` (v3.4.0) |
-| `$BEDF-$BEFF` | *reservadas (no hacen nada)* |
+| `$BEDF` | `vc_line_scroll_enable(ejes)` (v3.5.0) |
+| `$BEE2` | `vc_oam_dma(*oam)` (v3.5.0) |
+| `$BEE5` | `vc_line_scroll_fill(eje, valor)` (v3.5.0) |
+| `$BEE8` | `vc_line_scroll_set(eje, linea, valor)` (v3.5.0) |
+| `$BEEB` | `vc_line_scroll_load(eje, primera, cuantas, *valores)` (v3.5.0) |
+| `$BEEE` | `vc_oam_commit()` (v3.5.0) |
+| `$BEF1-$BEFF` | *reservadas (no hacen nada)* |
 
 ---
 
@@ -845,6 +869,18 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.5.0 (2026-12-01)
+- **Feature**: Rutinas de vídeo para la **tabla de scroll por línea** y la **OAM
+  sombra** del core (videocore-6502-cc65): `vc_line_scroll_enable` (`$BEDF`),
+  `vc_oam_dma` (`$BEE2`), `vc_line_scroll_fill` (`$BEE5`), `vc_line_scroll_set`
+  (`$BEE8`), `vc_line_scroll_load` (`$BEEB`) y `vc_oam_commit` (`$BEEE`), en entradas
+  que estaban reservadas.
+- **Change**: La tabla de vídeo pasa a la versión 4 (`$BE42`). Las direcciones de
+  siempre no cambian.
+- **Probado** en la placa (2026-12-05) con el bitstream de fpga-6502-16k que lleva esta
+  ROM: arranque, APP LAUNCHER, XRECV y R, y `examples/raster` de videocore-6502-cc65
+  enlazado contra `vcrom.lib` (las rutinas nuevas desde la ROM).
 
 ### v3.4.0 (2026-12-01)
 - **Feature**: Rutinas de vídeo para el core de **512 tiles** (dos bancos) y

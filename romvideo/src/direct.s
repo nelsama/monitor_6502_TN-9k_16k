@@ -22,3 +22,6 @@
         .export _vc_pal_ptr             := $BE7C
         .export _vc_set_bgcolor         := $BE7F
         .export _vc_sprite_disable      := $BE82
+        .export _vc_line_scroll_enable  := $BEDF
+        .export _vc_oam_dma             := $BEE2
+        .export _vc_oam_commit          := $BEEE
