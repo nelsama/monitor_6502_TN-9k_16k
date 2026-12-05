@@ -9,11 +9,21 @@
 
 .segment "CODE"
 
-; Manejadores de interrupción (vacíos por defecto)
+; Vector de IRQ en RAM (v3.6.0): la IRQ (y BRK) salta por IRQ_VEC, que el
+; arranque deja apuntando a irq_rti. Un programa instala su rutina ahi (con
+; SEI antes de cambiarlo). El monitor lo restaura al volver de un programa.
+IRQ_VEC = $077E
+
+.export irq_rti, IRQ_VEC
+
+; Manejadores de interrupción
 nmi_handler:
     rti
 
 irq_handler:
+    jmp (IRQ_VEC)
+
+irq_rti:
     rti
 
 ; Reset por software - salta al vector RESET ($FFFC)

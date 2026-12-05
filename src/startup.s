@@ -27,9 +27,14 @@
 .segment "STARTUP"
 
 _init:
+    ; IRQ desactivadas: un reset por software (JMP ($FFFC)) llega con el
+    ; flag I como lo dejo el programa y con las IRQ del hardware activas.
+    sei
+    cld
     ; Inicializar stack pointer del 6502
     ldx #$FF
     txs
+    jsr irq_reset
     
     ; Inicializar stack pointer de CC65 (software stack)
     lda #<(__STACK_START__ + __STACK_SIZE__)
@@ -49,6 +54,25 @@ _init:
     ; Si main retorna, loop infinito
 @halt:
     jmp @halt
+
+; ============================================
+; irq_reset: vector de IRQ por defecto (RTI) e IRQ de video apagada y sin
+; pendientes. La usan el arranque y _mon_execute al volver de un programa.
+; Deja el flag I a 1. Destruye A.
+; ============================================
+.export irq_reset
+.import irq_rti, IRQ_VEC
+irq_reset:
+    sei
+    lda #<irq_rti
+    sta IRQ_VEC
+    lda #>irq_rti
+    sta IRQ_VEC+1
+    lda #0
+    sta $D81E           ; IRQ_CTRL de video: ninguna
+    lda #3
+    sta $D820           ; IRQ_STAT: acuse de VBLANK y linea
+    rts
 
 ; ============================================
 ; Variables temporales en ZP

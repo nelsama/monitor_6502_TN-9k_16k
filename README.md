@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.5.0 - Tang Nano 9K
+# Monitor 6502 v3.6.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -177,7 +177,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.5.0 ---
+--- Monitor 6502 v3.6.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.5.0 ---
+   --- Monitor 6502 v3.6.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -393,6 +393,31 @@ void volver_al_prompt(void) {
 > **Nota sobre el hardware:** los bits 7-1 de `$C004` siempre leen 0. Ver
 > `docs/03-FORMATOS-Y-MEMORIA.md` del proyecto `fpga-6502-16k`.
 
+### Interrupciones (IRQ) en los programas (v3.6.0)
+
+El vector de IRQ del 6502 (`$FFFE`) está en ROM. Desde la v3.6.0 el monitor lo reenvía
+por un **vector en RAM**: su rutina hace `JMP ($077E)`. Un programa instala la suya
+escribiendo la dirección en `$077E`/`$077F` con las interrupciones desactivadas; por
+defecto apunta a un `RTI`.
+
+```asm
+    sei
+    lda #<mi_irq
+    sta $077E
+    lda #>mi_irq
+    sta $077F
+    cli
+```
+
+Al arrancar, tras un reset y **al volver de un programa** (`R`, `RUN`, autoboot), el
+monitor llama a `irq_reset`: hace `SEI`, deja el vector en su `RTI`, apaga las IRQ de
+vídeo (`$D81E` = 0) y borra las pendientes (`$D820` = 3). Un programa que termina con
+`RTS` no tiene que deshacer nada.
+
+La rutina debe guardar los registros que use y terminar con `RTI`. Si la IRQ es por
+nivel (vídeo, timer), debe borrar su causa o volverá a entrar en seguida. Con la librería
+videocore-6502-cc65, `vc_irq_install()` lo hace todo (ver su `VIDEO-LIB.md`).
+
 ---
 
 ## Mapa de Memoria
@@ -401,7 +426,8 @@ void volver_al_prompt(void) {
 |-------|--------|-------------|
 | `$0000-$00FF` | 256 bytes | Zero Page (`$02-$27` la usa el monitor; ver abajo) |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$077F` | 1.4 KB | Variables del monitor y del FAT (hasta `$06E8`) |
+| `$0200-$077D` | 1.4 KB | Variables del monitor y del FAT (hasta `$0769`) |
+| `$077E-$077F` | 2 bytes | Vector de IRQ en RAM (v3.6.0) |
 | `$0780-$07FF` | 128 bytes | Stack de CC65 del monitor |
 | `$0800-$7FFF` | 30 KB | **RAM usuario** (para programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
@@ -409,7 +435,9 @@ void volver_al_prompt(void) {
 | `$BF00-$BF8D` | 142 bytes | — Tabla de la ROM API y firma `ROMAPI` |
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
 | `$D400-$D41F` | 32 bytes | SID |
-| `$D800-$D818` | 25 bytes | Vídeo |
+| `$C050-$C05F` | 16 bytes | Multiplicador/divisor (core con Fase 23) |
+| `$D800-$D824` | 37 bytes | Vídeo |
+| `$D900-$D99F` | 160 bytes | OAM sombra del vídeo |
 
 **RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
 de 32 KB.
@@ -869,6 +897,17 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.6.0 (2026-12-05)
+- **Feature**: La IRQ pasa por un **vector en RAM** (`JMP ($077E)`), para que los
+  programas instalen su rutina (por ejemplo, la IRQ de vídeo del core). Por defecto
+  apunta a un `RTI`.
+- **Feature**: `irq_reset`, al arrancar y al volver de un programa: `SEI`, restaura el
+  vector, apaga las IRQ de vídeo (`$D81E` = 0) y borra las pendientes (`$D820` = 3).
+- **Change**: La RAM del monitor termina en `$077D` (antes `$077F`).
+- **Probado** en la placa (2026-12-05) con el bitstream de fpga-6502-16k que lleva esta
+  ROM: arranque y SD, XRECV y R, y un programa en C con la IRQ de VBLANK y de línea
+  (`vc_irq_install` de videocore-6502-cc65); al salir, el monitor sigue respondiendo.
 
 ### v3.5.0 (2026-12-01)
 - **Feature**: Rutinas de vídeo para la **tabla de scroll por línea** y la **OAM

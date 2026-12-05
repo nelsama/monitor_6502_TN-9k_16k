@@ -8,6 +8,9 @@
  * JUMP TABLE: $BF00 - $BF86 (45 funciones) y $BF8E - $BF9F (6, carpetas)
  * MAGIC:      $BF87 - "ROMAPI" + version (7 bytes; $31 = v3.1.0, $32 = v3.2.0)
  * VIDEO:      $BE40 - "VC" + tabla de 52 funciones (v2.8.0+, ver seccion 4)
+ * IRQ:        $077E - vector de IRQ en RAM (v3.6.0+): la IRQ hace JMP ($077E).
+ *             Escribirlo con SEI. Al volver al monitor se restaura solo y se
+ *             apagan las IRQ de video ($D81E = 0). Ver ROMAPI_IRQ_VEC.
  * 
  * 
  *   CONVENCIN DE LLAMADA (CC65):                         
@@ -606,6 +609,9 @@ typedef struct {
  * =========================================================================== */
 
 #define ROMAPI_VC_BASE          0xBE40    /* firma "VC" + version */
+
+/* Vector de IRQ en RAM (monitor v3.6.0+). Por defecto apunta a un RTI. */
+#define ROMAPI_IRQ_VEC          (*(void (**)(void))0x077E)
 
 /* 1 = la ROM incluye el video */
 #define rom_vc_present() \

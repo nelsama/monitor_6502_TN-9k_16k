@@ -24,7 +24,7 @@
         .import _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .import _mfs_delete, _mfs_read, _mfs_write, _mfs_list, _mfs_get_size
         .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
-        .import _xmodem_receive, _soft_reset
+        .import _xmodem_receive, _soft_reset, irq_reset
         .import pushax, pusha, popax
         .import _filetab, fat_type
         .importzp sptr1, sptr2, scount, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2
@@ -1169,6 +1169,7 @@ _mon_execute:
         sta ptr4
         stx ptr4+1
         jsr @go
+        jsr irq_reset               ; el programa pudo dejar su IRQ instalada
         jsr print
         .byte 13, 10, "Retorno de $", 0
         pla
