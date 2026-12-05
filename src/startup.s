@@ -56,8 +56,9 @@ _init:
     jmp @halt
 
 ; ============================================
-; irq_reset: vector de IRQ por defecto (RTI) e IRQ de video apagada y sin
-; pendientes. La usan el arranque y _mon_execute al volver de un programa.
+; irq_reset: vector de IRQ por defecto (RTI), IRQ de video apagada y sin
+; pendientes, y fundido de video en 0 (imagen normal; v3.6.1). La usan el
+; arranque y _mon_execute al volver de un programa.
 ; Deja el flag I a 1. Destruye A.
 ; ============================================
 .export irq_reset
@@ -70,6 +71,7 @@ irq_reset:
     sta IRQ_VEC+1
     lda #0
     sta $D81E           ; IRQ_CTRL de video: ninguna
+    sta $D825           ; FADE: imagen normal (un programa pudo dejarla en negro)
     lda #3
     sta $D820           ; IRQ_STAT: acuse de VBLANK y linea
     rts

@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.6.0 - Tang Nano 9K
+# Monitor 6502 v3.6.1 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -177,7 +177,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.6.0 ---
+--- Monitor 6502 v3.6.1 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +280,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.6.0 ---
+   --- Monitor 6502 v3.6.1 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -411,7 +411,8 @@ defecto apunta a un `RTI`.
 
 Al arrancar, tras un reset y **al volver de un programa** (`R`, `RUN`, autoboot), el
 monitor llama a `irq_reset`: hace `SEI`, deja el vector en su `RTI`, apaga las IRQ de
-vídeo (`$D81E` = 0) y borra las pendientes (`$D820` = 3). Un programa que termina con
+vídeo (`$D81E` = 0), borra las pendientes (`$D820` = 3) y, desde la v3.6.1, deja el
+fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Un programa que termina con
 `RTS` no tiene que deshacer nada.
 
 La rutina debe guardar los registros que use y terminar con `RTI`. Si la IRQ es por
@@ -436,7 +437,7 @@ videocore-6502-cc65, `vc_irq_install()` lo hace todo (ver su `VIDEO-LIB.md`).
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
 | `$D400-$D41F` | 32 bytes | SID |
 | `$C050-$C05F` | 16 bytes | Multiplicador/divisor (core con Fase 23) |
-| `$D800-$D824` | 37 bytes | Vídeo |
+| `$D800-$D825` | 38 bytes | Vídeo |
 | `$D900-$D99F` | 160 bytes | OAM sombra del vídeo |
 
 **RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
@@ -897,6 +898,13 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.6.1 (2026-12-05)
+- **Change**: `irq_reset` (arranque y vuelta de un programa) también pone el fundido de
+  vídeo en 0 (`$D825`, fpga-6502-16k Fase 24): un programa que termina con la pantalla
+  fundida a negro ya no la deja apagada.
+- **Probado** en la placa con el bitstream que lleva esta ROM: arranque, XRECV y R, y los
+  ejemplos `irqmath` y `fade` de videocore-6502-cc65.
 
 ### v3.6.0 (2026-12-05)
 - **Feature**: La IRQ pasa por un **vector en RAM** (`JMP ($077E)`), para que los
