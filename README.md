@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.6.1 - Tang Nano 9K
+# Monitor 6502 v3.7.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -16,7 +16,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ Mapa de memoria (`I`)
 - ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
-- ✅ **ROM API**: 45 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
+- ✅ **ROM API**: 46 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
 - ✅ **Vídeo en ROM**: 58 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
@@ -74,6 +74,26 @@ Todo en **HEXADECIMAL** (sin prefijo `$` ni `0x`)
 | **CD** | `CD carpeta` | Entrar en una carpeta. Acepta rutas: `CD /JUEGOS/NIVEL1`, `CD ..`, `CD /` |
 | **MKDIR** | `MKDIR carpeta` | Crear una carpeta |
 | **RMDIR** | `RMDIR carpeta` | Borrar una carpeta vacía |
+
+### Comandos PSRAM (v3.7.0)
+
+Necesitan el core con bancos de PSRAM (fpga-6502-16k, Fase 25). Las direcciones son
+físicas, de 22 bits (`000000`-`3FFFFF`); los datos van de `008000` en adelante (abajo
+está la RAM normal).
+
+| Comando | Sintaxis | Descripción |
+|---------|----------|-------------|
+| **PLOAD** | `PLOAD file dir` | Copia el archivo entero de la SD a la PSRAM, **sin el límite de 64 KB** de `LOAD`. Dice bytes, milisegundos y KB/s |
+| **PD** | `PD dir [n]` | Volcado hex de la PSRAM (como `D`, `n` por defecto 64) |
+
+```
+/nes>PLOAD 3-DBAT~1.NES 100000
+Cargando 3-DBAT~1.NES -> PSRAM $100000
+OK: 131088 de 131088 bytes en 5685 ms (23 KB/s)
+
+/nes>PD 100000 10
+100000: 4E 45 53 1A 08 00 21 00 00 00 00 00 00 00 00 00 |NES...!.........|
+```
 
 ### Comandos XMODEM
 
@@ -177,7 +197,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.6.1 ---
+--- Monitor 6502 v3.7.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -280,7 +300,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.6.1 ---
+   --- Monitor 6502 v3.7.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -412,7 +432,7 @@ defecto apunta a un `RTI`.
 Al arrancar, tras un reset y **al volver de un programa** (`R`, `RUN`, autoboot), el
 monitor llama a `irq_reset`: hace `SEI`, deja el vector en su `RTI`, apaga las IRQ de
 vídeo (`$D81E` = 0), borra las pendientes (`$D820` = 3) y, desde la v3.6.1, deja el
-fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Un programa que termina con
+fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Desde la v3.7.0 también deja los bancos de PSRAM como tras el reset: ventana en el banco 8 y puntero del puerto a 0. Un programa que termina con
 `RTS` no tiene que deshacer nada.
 
 La rutina debe guardar los registros que use y terminar con `RTI`. Si la IRQ es por
@@ -427,17 +447,19 @@ videocore-6502-cc65, `vc_irq_install()` lo hace todo (ver su `VIDEO-LIB.md`).
 |-------|--------|-------------|
 | `$0000-$00FF` | 256 bytes | Zero Page (`$02-$27` la usa el monitor; ver abajo) |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$077D` | 1.4 KB | Variables del monitor y del FAT (hasta `$0769`) |
+| `$0200-$077D` | 1.4 KB | Variables del monitor y del FAT (hasta `$076D`) |
 | `$077E-$077F` | 2 bytes | Vector de IRQ en RAM (v3.6.0) |
 | `$0780-$07FF` | 128 bytes | Stack de CC65 del monitor |
 | `$0800-$7FFF` | 30 KB | **RAM usuario** (para programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
 | `$BE40-$BEFF` | 192 bytes | — Tabla de vídeo (v2.8.0+) |
-| `$BF00-$BF8D` | 142 bytes | — Tabla de la ROM API y firma `ROMAPI` |
+| `$BF00-$BFA2` | 163 bytes | — Tabla de la ROM API y firma `ROMAPI` |
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
 | `$D400-$D41F` | 32 bytes | SID |
 | `$C050-$C05F` | 16 bytes | Multiplicador/divisor (core con Fase 23) |
+| `$C060-$C06F` | 16 bytes | Bancos de PSRAM (core con Fase 25) |
 | `$D800-$D825` | 38 bytes | Vídeo |
+| `$E000-$EFFF` | 4 KB | Ventana a la PSRAM de 4 MB (core con Fase 25) |
 | `$D900-$D99F` | 160 bytes | OAM sombra del vídeo |
 
 **RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
@@ -541,6 +563,7 @@ Las funciones de archivos trabajan en la carpeta actual (desde la v3.1.0).
 | `$BF97` | `fat_cwd()` | — | Devuelve en A/X un puntero a la ruta actual (`"/"`, `"/JUEGOS"`) |
 | `$BF9A` | `fat_dirlist` | [ZP] | Como `mfs_list`, pero da las subcarpetas: index (0-127) en $F4, info ptr en $F5-$F6 |
 | `$BF9D` | `fat_readdir` | [ZP] | **v3.2.0**. Lee la carpeta actual de una pasada: buffer en $F0-$F1, primera entrada en $F2-$F3, máximo (1-255) en $F4. Copia registros de 16 bytes (nombre 12, tamaño 2, tipo 1: 0 archivo / 1 carpeta, 0) y devuelve en A cuántos |
+| `$BFA0` | `ps_load(p)` | — | **v3.7.0**. Copia un archivo de la carpeta actual (o un trozo) a la PSRAM, con tamaños de 32 bits. Puntero a `ps_load_t` en A/X: nombre, desplazamiento, bytes (0 = hasta el final; al volver, copiados), dirección de la PSRAM y, al volver, tamaño del archivo. Devuelve 0, 1 (SD) o 3 (no existe) |
 
 `fat_readdir` existe si el byte de versión vale `$32` o más (`rom_has_readdir()`).
 Da archivos y carpetas en el orden del disco, sin el límite de 16 de `mfs_list`,
@@ -612,7 +635,7 @@ ruta de más de 39 caracteres), 5 ya existe, 6 carpeta no vacía (nuevo).
 | Dirección | Contenido |
 |-----------|-----------|
 | `$BF87-$BF8C` | Firma `ROMAPI` |
-| `$BF8D` | Versión de la tabla: `$26` (no cambia con la versión del monitor) |
+| `$BF8D` | Versión de la tabla: `$33` desde la v3.7.0 (`ps_load`); `$32` con `fat_readdir`, `$31` con carpetas |
 
 ### Uso desde C
 
@@ -898,6 +921,22 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.7.0 (2026-12-06)
+- **Feature**: ROM API `ps_load` (`$BFA0`, versión de la tabla `$33`): copia un archivo
+  de la SD, o un trozo desde cualquier posición, a la PSRAM de 4 MB del core
+  (fpga-6502-16k, Fase 25). Tamaños y posiciones de 32 bits: sirve para archivos de
+  más de 64 KB, que `mfs_read` no puede leer. Unos 23 KB/s.
+- **Feature**: Comandos `PLOAD file dir` (archivo entero a la PSRAM, con el tiempo y la
+  velocidad) y `PD dir [n]` (volcado de la PSRAM).
+- **Change**: `irq_reset` deja los bancos de PSRAM como tras el reset (ventana en el
+  banco 8, puntero a 0).
+- **Change**: El FAT guarda el tamaño de 32 bits del archivo encontrado; `mfs_*` siguen
+  viendo como mucho 65535 bytes. Variables hasta `$076D`.
+- **Probado** en el emulador (archivo de 300000 bytes entero y en trozos: cruces de
+  sector y de cluster, hasta el final, desplazamiento fuera, archivo que no existe) y en
+  la placa: una ROM de NES de 131088 bytes con `PLOAD` (23 KB/s) y `rom_ps_load` desde C
+  (`examples/psram` de videocore-6502-cc65).
 
 ### v3.6.1 (2026-12-05)
 - **Change**: `irq_reset` (arranque y vuelta de un programa) también pone el fundido de

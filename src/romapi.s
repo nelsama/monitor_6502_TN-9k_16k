@@ -33,6 +33,7 @@
 .import _mfs_seek
 .import _mfs_delete
 .import _mfs_format
+.import _fat_ps_load
 .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
 .import _uart_init
 .import _uart_putc
@@ -324,7 +325,7 @@ mfs_seek_entry:
 ; $BF87 - Magic number y versión
 romapi_magic:
     .byte "ROMAPI"      ; Magic: "ROMAPI"
-        .byte $32           ; Version v3.2 (major<<4 | minor): carpetas y fat_readdir
+        .byte $33           ; Version v3.3 (major<<4 | minor): + ps_load (v3.7.0)
 
 ; ---------------------------------------------------------------------------
 ; CARPETAS (Base: $BF8E, v3.1.0)
@@ -353,6 +354,15 @@ fat_dirlist_entry:
 ;         retorna en A cuantas copio. v3.2.0)
 fat_readdir_entry:
     JMP _fat_readdir
+
+; ---------------------------------------------------------------------------
+; PSRAM (Base: $BFA0, v3.7.0; version de la API $33)
+; ---------------------------------------------------------------------------
+; $BFA0 - ps_load (param: puntero a ps_load_t en AX; retorna error en A)
+;         Copia un archivo de la SD (o un trozo) a la PSRAM de 4 MB, con
+;         tamaños de 32 bits. Ver fat_ps_load en fat.s.
+ps_load_entry:
+    JMP _fat_ps_load
 
 ; ---------------------------------------------------------------------------
 ; WRAPPERS CON ZP FIJO - Para programas externos

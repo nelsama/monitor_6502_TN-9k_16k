@@ -58,7 +58,7 @@
 
         .export _mfs_mount, _mfs_format, _mfs_open, _mfs_close, _mfs_create
         .export _mfs_read, _mfs_read_ext, _mfs_write, _mfs_delete
-        .export _mfs_list, _mfs_get_size, _mfs_seek
+        .export _mfs_list, _mfs_get_size, _mfs_seek, _fat_ps_load
         .export _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
         .export _filetab, _secbuf, sd_lba, fat_type
         .import _sd_init, sd_rd, sd_wr, popa, popax
@@ -130,6 +130,7 @@ frf:    .res 1                      ; hay entrada libre
 fdi:    .res 1
 fri:    .res 1
 fsz:    .res 2                      ; tamaño del archivo encontrado
+fsz4:   .res 4                      ; el mismo, sin recortar a 65535 (ps_load)
 csz:    .res 2                      ; tamaño pedido a create
 nsec:   .res 1                      ; sectores del archivo nuevo
 ncl:    .res 1
@@ -878,7 +879,13 @@ scand:  jsr zft
         iny
         lda (ptr1),y
         sta V+FST+3
-@sz:    jsr gsz
+@sz:    ldy #31                     ; tamaño real de 32 bits (ps_load, v3.7.0)
+@s4:    lda (ptr1),y
+        sta fsz4-28,y
+        dey
+        cpy #28
+        bcs @s4
+        jsr gsz
         sta fsz
         stx fsz+1
 @add:   lda ed                      ; las carpetas no van a la tabla
@@ -2270,6 +2277,244 @@ locate: lda f_pos+1
         ldx #LBA
         jsr addA
         jmp load
+@r:     rts
+
+; ===========================================================================
+; uint8_t fat_ps_load(ps_load_t *p)                         (v3.7.0)
+; ===========================================================================
+; Copia un archivo de la carpeta actual (o un trozo) a la PSRAM, por el
+; puerto de bancos ($C063-$C066). Con tamaños de 32 bits: sirve para
+; archivos de mas de 64 KB, que mfs_read no puede leer.
+;   p+0  nombre (puntero)
+;   p+2  desplazamiento dentro del archivo (32 bits)
+;   p+6  bytes a copiar (32 bits; 0 = hasta el final). Al volver: copiados
+;   p+10 direccion de la PSRAM (22 bits)
+;   p+14 al volver: tamaño del archivo (32 bits)
+; Devuelve 0 OK, 1 DISK (cadena de clusters rota o error de la SD),
+; 3 NOTFOUND. Un desplazamiento mas alla del final copia 0 bytes (OK): asi
+; se pide solo el tamaño. Deja el archivo cerrado y el puntero de la PSRAM
+; justo detras del ultimo byte. Usa PCL, NX, SFDL y SFST de V (de create,
+; delete, rmdir y mount, que no corren a la vez) y fsz4.
+PS_PTR  = $C063
+PS_DATA = $C066
+POS     = PCL                       ; byte del archivo al principio del sector
+BEG     = NX                        ; primer byte a copiar
+PEND    = SFDL                      ; ultimo byte a copiar + 1
+PTMP    = SFST
+
+_fat_ps_load:
+        sta ubuf                    ; ubuf = p (mfs_open no lo toca)
+        stx ubuf+1
+        jsr psp
+        ldy #2                      ; BEG = p+2, PEND = p+6 (len por ahora)
+        ldx #0
+@cp:    lda (ptr2),y
+        sta V+BEG,x
+        iny
+        iny
+        iny
+        iny
+        lda (ptr2),y
+        sta V+PEND,x
+        dey
+        dey
+        dey
+        inx
+        cpx #4
+        bne @cp
+        ldy #10                     ; puntero de la PSRAM
+        lda (ptr2),y
+        sta PS_PTR
+        iny
+        lda (ptr2),y
+        sta PS_PTR+1
+        iny
+        lda (ptr2),y
+        sta PS_PTR+2
+        ldy #1                      ; abrir
+        lda (ptr2),y
+        tax
+        dey
+        lda (ptr2),y
+        jsr _mfs_open
+        cmp #0
+        beq :+
+        rts
+:       jsr psp                     ; p+14 = PTMP = tamaño
+        ldy #14
+        ldx #0
+@sz:    lda fsz4,x
+        sta V+PTMP,x
+        sta (ptr2),y
+        iny
+        inx
+        cpx #4
+        bne @sz
+        ; PTMP = tamaño - BEG; si BEG >= tamaño no hay nada que copiar
+        ldx #PTMP
+        ldy #BEG
+        jsr sub4
+        bcs :+
+        jmp @nada
+:       lda V+PTMP
+        ora V+PTMP+1
+        ora V+PTMP+2
+        ora V+PTMP+3
+        bne :+
+        jmp @nada
+:
+        ; len = 0 o len > disponible: len = disponible
+        lda V+PEND
+        ora V+PEND+1
+        ora V+PEND+2
+        ora V+PEND+3
+        beq @todo
+        ldx #PEND
+        ldy #PTMP
+        jsr cmp4
+        bcc @fin0
+@todo:  ldx #PEND
+        ldy #PTMP
+        jsr mov4
+@fin0:  ldx #PEND                   ; PEND = BEG + len
+        ldy #BEG
+        jsr add4
+        ldx #POS
+        jsr clr4
+@cl:    ldx #POS                    ; terminado antes de pedir otro cluster
+        ldy #PEND
+        jsr cmp4
+        bcc :+
+        jmp @ok
+:       ldx #FCL                    ; cluster nuevo
+        jsr valid
+        bcc :+
+        jmp @dsk
+:
+        ldy #FCL
+        jsr c2l
+        lda #0
+        sta sif
+@sec:   ldx #POS                    ; POS >= PEND: terminado
+        ldy #PEND
+        jsr cmp4
+        bcs @ok
+        ldx #PTMP                   ; PTMP = BEG - POS
+        ldy #BEG
+        jsr mov4
+        ldy #POS
+        jsr sub4
+        bcc @lee                    ; BEG < POS: el sector entero desde 0
+        lda V+PTMP+3
+        ora V+PTMP+2
+        bne @skip
+        lda V+PTMP+1
+        cmp #2
+        bcs @skip                   ; BEG >= POS + 512: saltar el sector
+        jsr copia
+        bcs @dsk
+        jmp @next
+@lee:   ldx #PTMP
+        jsr clr4
+        jsr copia
+        bcs @dsk
+@skip:
+@next:  lda #2                      ; POS += 512
+        sta tmp1
+        lda #0
+        ldx #POS
+        jsr addw
+        ldx #LBA
+        jsr inc4
+        inc sif
+        lda sif
+        cmp spc
+        bne @sec
+        ldx #CL                     ; siguiente cluster
+        ldy #FCL
+        jsr mov4
+        jsr fat_get
+        bcs @dsk
+        ldx #FCL
+        ldy #NV
+        jsr mov4
+        jmp @cl
+@nada:  ldx #PEND                   ; 0 bytes
+        ldy #BEG
+        jsr mov4
+@ok:    ldx #PEND                   ; p+6 = PEND - BEG
+        ldy #BEG
+        jsr sub4
+        jsr psp
+        ldy #6
+        ldx #0
+@ln:    lda V+PEND,x
+        sta (ptr2),y
+        iny
+        inx
+        cpx #4
+        bne @ln
+        jsr _mfs_close
+        jmp r_ok
+@dsk:   jsr _mfs_close
+        jmp r_dsk
+
+; ptr2 = p
+psp:    lda ubuf
+        sta ptr2
+        lda ubuf+1
+        sta ptr2+1
+        rts
+
+; copia: carga el sector LBA y pasa a la PSRAM sus bytes desde PTMP (0-511)
+; hasta min(512, PEND - POS). C = 1 si hay error. Conserva LBA.
+copia:  jsr load                    ; (flush conserva LBA)
+        bcs @r
+        ldx #NV                     ; NV = PEND - POS, como mucho 512
+        ldy #PEND
+        jsr mov4
+        ldy #POS
+        jsr sub4
+        lda V+NV+3
+        ora V+NV+2
+        bne @512
+        lda V+NV+1
+        cmp #2
+        bcc @n
+@512:   lda #0
+        sta V+NV
+        lda #2
+        sta V+NV+1
+@n:     sec                         ; tmp1/tmp2 = fin - inicio (1-512)
+        lda V+NV
+        sbc V+PTMP
+        sta tmp1
+        lda V+NV+1
+        sbc V+PTMP+1
+        sta tmp2
+        clc                         ; ptr1 = secbuf + inicio
+        lda #<_secbuf
+        adc V+PTMP
+        sta ptr1
+        lda #>_secbuf
+        adc V+PTMP+1
+        sta ptr1+1
+        ldy #0
+        ldx tmp1
+        beq @c0
+        inc tmp2                    ; resto != 0: una vuelta mas de X
+@c0:    lda tmp2
+        beq @ok
+@c:     lda (ptr1),y
+        sta PS_DATA
+        iny
+        bne @x
+        inc ptr1+1
+@x:     dex
+        bne @c
+        dec tmp2
+        bne @c
+@ok:    clc
 @r:     rts
 
 ; ===========================================================================

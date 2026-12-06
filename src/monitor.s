@@ -25,11 +25,13 @@
         .import _mfs_delete, _mfs_read, _mfs_write, _mfs_list, _mfs_get_size
         .import _fat_cd, _fat_mkdir, _fat_rmdir, _fat_cwd, _fat_dirlist, _fat_readdir
         .import _xmodem_receive, _soft_reset, irq_reset
+        .import _fat_ps_load, _get_micros
         .import pushax, pusha, popax
         .import _filetab, fat_type
-        .importzp sptr1, sptr2, scount, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2
+        .importzp sptr1, sptr2, scount, ptr1, ptr2, ptr3, ptr4, tmp1, tmp2, sreg
 
         .assert _filetab = $0254, lderror, "la tabla de archivos debe quedar en $0254 (assembler_4mon la lee)"
+        .assert ptr4 = ptr3 + 2, lderror, "PLOAD copia ptr3/ptr4 como 4 bytes seguidos"
 
 A0 = sptr1                  ; direccion
 L0 = sptr2                  ; longitud / bytes hechos
@@ -38,6 +40,8 @@ V0 = scount                 ; valor / tamano / total
 LEDS      = $C001
 LEDS_CONF = $C003
 SYSFLAGS  = $C004           ; bit 0 = 1: no ejecutar BOOT.INI al reiniciar
+PS_PTR    = $C063           ; puntero del puerto de la PSRAM (22 bits, v3.7.0)
+PS_DATA   = $C066           ; dato en el puntero, y puntero + 1
 
 BUFSIZE = 64
 
@@ -592,12 +596,20 @@ command:
         jmp dircmd5
 @n12:   jsr matchp
         .byte "QB", 0
-        bcc @n9
+        bcc @n13
         lda #0                      ; permitir autoboot en el proximo reset
         sta SYSFLAGS
         jsr print
         .byte "Reset con boot...", 13, 10, 0
         jmp _soft_reset
+@n13:   jsr matchp
+        .byte "PLOAD", 0
+        bcc @n14
+        jmp c_pload
+@n14:   jsr matchp
+        .byte "PD", 0
+        bcc @n9
+        jmp c_pd
 
 @n9:    sty tmp2                    ; tmp2 = inicio del comando (para RD)
         lda ibuf,y
@@ -690,7 +702,25 @@ c_w:    jsr hexA
 ; ---------------------------------------------------------------------------
 ; D dir [n]   volcado hexadecimal
 ; ---------------------------------------------------------------------------
+; PD dir [n]  lo mismo de la PSRAM (v3.7.0): dir de 22 bits, por el puerto.
+;             V0 = bits 23:16 de la direccion, V0+1 bit 7 = PSRAM.
+; ---------------------------------------------------------------------------
+c_pd:   iny
+        iny
+        jsr hex24
+        lda ptr4
+        sta A0
+        sta PS_PTR
+        lda ptr4+1
+        sta A0+1
+        sta PS_PTR+1
+        lda V0
+        sta PS_PTR+2
+        lda #$80
+        bne cd2
 c_d:    jsr hexA
+        lda #0
+cd2:    sta V0+1
         jsr hexL
         lda L0
         ora L0+1
@@ -701,7 +731,11 @@ c_d:    jsr hexA
         ora L0+1
         bne @go
         jmp setlastA0               ; last_addr = dir + n
-@go:    jsr hexA0
+@go:    bit V0+1
+        bpl @a16
+        lda V0
+        jsr hex8
+@a16:   jsr hexA0
         jsr print
         .byte ": ", 0
         ldx #16                     ; n = min(16, L0)
@@ -713,8 +747,12 @@ c_d:    jsr hexA
         tax
 @n:     stx tmp2
         ldy #0
-@rd:    lda (A0),y                  ; cada byte se lee una sola vez
-        sta ibuf,y
+@rd:    bit V0+1
+        bmi @ps
+        lda (A0),y                  ; cada byte se lee una sola vez
+        jmp @st
+@ps:    lda PS_DATA                 ; PSRAM: el puerto avanza solo
+@st:    sta ibuf,y
         jsr hex8
         jsr space
         iny
@@ -728,6 +766,8 @@ c_d:    jsr hexA
         sta A0
         bcc @a
         inc A0+1
+        bne @a
+        inc V0                      ; PD: bits 23:16
 @a:     lda L0
         sec
         sbc tmp2
@@ -1062,6 +1102,7 @@ c_h:    lda ibuf,y
         .byte "XRECV [dir] XMODEM", 13, 10
         .byte "I Info mem", 13, 10
         .byte "SD: LS SAVE LOAD DEL CAT SDFMT", 13, 10
+        .byte "PSRAM: PLOAD nom dir, PD dir [n]", 13, 10
         .byte "Carpetas: CD MKDIR RMDIR", 13, 10
         .byte "Q Reset, QB Reset+boot", 13, 10, 0
         rts
@@ -1577,6 +1618,219 @@ dot:    cmp #0
         lda #'.'
         jmp putc
 @f:     rts
+
+; ---------------------------------------------------------------------------
+; PLOAD nombre dir   archivo de la SD -> PSRAM, en la direccion fisica dir
+;                    (22 bits). Sin limite de 64 KB. (v3.7.0)
+; ---------------------------------------------------------------------------
+PBLK = ibuf + 40                    ; ps_load_t (18 bytes) + hora de inicio
+c_pload:
+        iny
+        iny
+        iny
+        iny
+        iny
+        jsr fname
+        php
+        ldy tmp2
+        jsr hex24
+        jsr endname
+        plp
+        bcc @uso
+        ldy tmp2                    ; el nombre tiene que acabar antes de PBLK
+        cpy #40
+        bcc @ok
+@uso:   lda #<s_upl
+        ldx #>s_upl
+        jmp err
+@ok:    sta PBLK
+        stx PBLK+1
+        jsr fsok
+        lda #0
+        ldx #7
+@z:     sta PBLK+2,x                ; desplazamiento 0, todo el archivo
+        dex
+        bpl @z
+        sta PBLK+13
+        lda ptr4
+        sta PBLK+10
+        lda ptr4+1
+        sta PBLK+11
+        lda V0
+        sta PBLK+12
+        jsr print
+        .byte "Cargando ", 0
+        lda PBLK
+        ldx PBLK+1
+        jsr _uart_puts
+        jsr print
+        .byte " -> PSRAM $", 0
+        lda PBLK+12
+        jsr hex8
+        lda PBLK+10
+        ldx PBLK+11
+        jsr hex16
+        jsr newline
+        jsr _get_micros
+        sta PBLK+18
+        stx PBLK+19
+        lda sreg
+        sta PBLK+20
+        lda sreg+1
+        sta PBLK+21
+        lda #<PBLK
+        ldx #>PBLK
+        jsr _fat_ps_load
+        cmp #0
+        beq @fin
+        cmp #3
+        bne @dsk
+        jsr print
+        .byte "No encontrado", 13, 10, 0
+        rts
+@dsk:   lda #<s_sderr
+        ldx #>s_sderr
+        jmp err
+@fin:   jsr _get_micros             ; ms = (ahora - inicio) / 1000
+        sec
+        sbc PBLK+18
+        sta ptr3
+        txa
+        sbc PBLK+19
+        sta ptr3+1
+        lda sreg
+        sbc PBLK+20
+        sta ptr4
+        lda sreg+1
+        sbc PBLK+21
+        sta ptr4+1
+        lda #<1000
+        ldx #>1000
+        jsr udiv
+        ldx #3
+@ms:    lda ptr3,x                  ; (ptr3/ptr4 seguidos en la ZP de cc65)
+        sta PBLK+18,x
+        dex
+        bpl @ms
+        jsr print
+        .byte "OK: ", 0
+        ldx #6
+        jsr ld32
+        jsr dec32
+        jsr print
+        .byte " de ", 0
+        ldx #14
+        jsr ld32
+        jsr dec32
+        jsr print
+        .byte " bytes en ", 0
+        ldx #18
+        jsr ld32
+        jsr dec32
+        jsr print
+        .byte " ms", 0
+        lda PBLK+20                 ; KB/s = bytes / ms, si ms cabe en 16 bits
+        ora PBLK+21
+        bne @nl
+        lda PBLK+18
+        ora PBLK+19
+        beq @nl
+        ldx #6
+        jsr ld32
+        lda PBLK+18
+        ldx PBLK+19
+        jsr udiv
+        jsr print
+        .byte " (", 0
+        jsr dec32
+        jsr print
+        .byte " KB/s)", 0
+@nl:    jmp newline
+s_upl:  .byte "Uso: PLOAD nombre dir_psram", 0
+s_sderr: .byte "SD", 0
+
+; hex24: como hex, hasta 6 cifras: bits 15:0 en ptr4 y 23:16 en V0
+hex24:  lda #0
+        sta V0
+        sta ptr4
+        sta ptr4+1
+@sp:    lda ibuf,y
+        cmp #' '
+        bne @dig
+        iny
+        bne @sp
+@dig:   lda ibuf,y
+        jsr hexval
+        bcc @fin
+        ldx #4
+@sh:    asl ptr4
+        rol ptr4+1
+        rol V0
+        dex
+        bne @sh
+        ora ptr4
+        sta ptr4
+        iny
+        bne @dig
+@fin:   rts
+
+; ld32: N (ptr3, ptr3+1, ptr4, ptr4+1) = PBLK+X (4 bytes)
+ld32:   lda PBLK,x
+        sta ptr3
+        lda PBLK+1,x
+        sta ptr3+1
+        lda PBLK+2,x
+        sta ptr4
+        lda PBLK+3,x
+        sta ptr4+1
+        rts
+
+; udiv: N /= A/X (16 bits, < 32768); resto en ptr1. Destruye A, X, Y, ptr2.
+udiv:   sta ptr2
+        stx ptr2+1
+        lda #0
+        sta ptr1
+        sta ptr1+1
+        ldx #32
+@l:     asl ptr3
+        rol ptr3+1
+        rol ptr4
+        rol ptr4+1
+        rol ptr1
+        rol ptr1+1
+        lda ptr1
+        sec
+        sbc ptr2
+        tay
+        lda ptr1+1
+        sbc ptr2+1
+        bcc @n
+        sta ptr1+1
+        sty ptr1
+        inc ptr3
+@n:     dex
+        bne @l
+        rts
+
+; dec32: imprime N en decimal (lo deja en 0)
+dec32:  lda #0
+        pha                         ; marca de fin
+@d:     lda #10
+        ldx #0
+        jsr udiv
+        lda ptr1
+        ora #'0'
+        pha
+        lda ptr3
+        ora ptr3+1
+        ora ptr4
+        ora ptr4+1
+        bne @d
+@p:     pla
+        beq @r
+        jsr putc
+        jmp @p
+@r:     rts
 
 ; ---------------------------------------------------------------------------
 ; LOAD nombre [dir]

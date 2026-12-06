@@ -57,7 +57,8 @@ _init:
 
 ; ============================================
 ; irq_reset: vector de IRQ por defecto (RTI), IRQ de video apagada y sin
-; pendientes, y fundido de video en 0 (imagen normal; v3.6.1). La usan el
+; pendientes, fundido de video en 0 (imagen normal; v3.6.1) y bancos de PSRAM
+; como tras el reset (v3.7.0). La usan el
 ; arranque y _mon_execute al volver de un programa.
 ; Deja el flag I a 1. Destruye A.
 ; ============================================
@@ -72,8 +73,14 @@ irq_reset:
     lda #0
     sta $D81E           ; IRQ_CTRL de video: ninguna
     sta $D825           ; FADE: imagen normal (un programa pudo dejarla en negro)
+    sta $C061           ; bancos de PSRAM (v3.7.0): ventana en el banco 8
+    sta $C063           ;   y puntero del puerto a 0, como tras el reset
+    sta $C064
+    sta $C065
     lda #3
     sta $D820           ; IRQ_STAT: acuse de VBLANK y linea
+    lda #8
+    sta $C060
     rts
 
 ; ============================================
