@@ -252,3 +252,58 @@ _vc_oam_dma48:
         sta VID_OAM_SHADOW
         sta VID_OAM_COMMIT
         rts
+
+; ---------------------------------------------------------------------------
+; PUERTO DE VRAM CON LECTURA (core Fase 27, monitor v3.10.0)
+;   area = valor de $D801 sin la direccion: $00 tilemap, $40 atributos, $80/$90
+;   patrones de fondo (banco 0/1), $C8 patrones de sprite. En los patrones los
+;   bloques van con los planos alternados (plano 0, plano 1, fila siguiente).
+;   Los bloques usan el paso de vc_vram_step (1 al arrancar; 64 = columna).
+; ---------------------------------------------------------------------------
+        .export _vc_vram_step, _vc_read, _vc_write_n, _vc_read_n
+
+; void vc_vram_step(uint8_t paso)
+_vc_vram_step:
+        sta $D82E
+        rts
+
+; uint8_t vc_read(uint8_t area, uint16_t addr)   area en $F0, addr en A/X
+_vc_read:
+        sta $D800
+        txa
+        ora $F0
+        sta $D801
+        lda $D802               ; el dato ya esta (lectura por adelantado)
+        ldx #0
+        rts
+
+; void vc_write_n(uint8_t area, uint16_t addr, const uint8_t *src, uint8_t n)
+; void vc_read_n (uint8_t area, uint16_t addr, uint8_t *dst, uint8_t n)
+;   n en A (0 = 256), ptr en $F0-$F1, addr en $F2-$F3, area en $F4
+_vc_write_n:
+        jsr fija
+@w:     lda ($F0),y
+        sta $D82F
+        iny
+        dex
+        bne @w
+        rts
+
+_vc_read_n:
+        jsr fija
+@r:     lda $D82F
+        sta ($F0),y
+        iny
+        dex
+        bne @r
+        rts
+
+; fija la direccion; X = n (0 -> 256 vueltas), Y = 0
+fija:   tax
+        lda $F2
+        sta $D800
+        lda $F3
+        ora $F4
+        sta $D801
+        ldy #0
+        rts

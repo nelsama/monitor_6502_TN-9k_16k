@@ -54,7 +54,11 @@ fs_mounted: .res 1
 
 ; Version en texto, desde -D VMAJ/VMIN/VPATCH (makefile)
 .macro VERSTR
-        .byte "v", VMAJ + '0', '.', VMIN + '0', '.'
+        .byte "v", VMAJ + '0', '.'
+.if VMIN > 9
+        .byte VMIN / 10 + '0'
+.endif
+        .byte VMIN .mod 10 + '0', '.'
 .if VPATCH > 9
         .byte VPATCH / 10 + '0'
 .endif

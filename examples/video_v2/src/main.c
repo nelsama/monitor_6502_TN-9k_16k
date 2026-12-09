@@ -110,6 +110,30 @@ int main(void) {
     rom_vc_irq_remove();
     ok(IRQ_VEC == vec, "irq_remove restaura el vector");
 
+    /* 7. puerto de VRAM con lectura (tabla V2 version 2, core Fase 27) */
+    if (rom_vc_v2_version() >= 2) {
+        static uint8_t src[16], dst[16];
+        uint8_t e = 0;
+        for (i = 0; i < 16; ++i) src[i] = (uint8_t)(0xA0 + i);
+        rom_vc_vram_step(1);
+        rom_vc_write_n(0x00, 0x440, src, 16);          /* fila del tilemap */
+        rom_vc_read_n(0x00, 0x440, dst, 16);
+        for (i = 0; i < 16; ++i) if (dst[i] != src[i]) ++e;
+        ok(e == 0, "write_n + read_n: 16 celdas del tilemap");
+        ok(rom_vc_read(0x00, 0x44F) == 0xAF, "read: una celda");
+        rom_vc_vram_step(64);
+        rom_vc_write_n(0x40, 0x003, src, 8);           /* columna de atributos */
+        rom_vc_vram_step(1);
+        ok(rom_vc_read(0x40, 0x003 + 7 * 64) == 0xA7, "vram_step(64): columna");
+        rom_vc_write_n(0xC8, 250 * 8, src, 16);        /* patron de sprite 250 */
+        rom_vc_read_n(0xC8, 250 * 8, dst, 16);
+        e = 0;
+        for (i = 0; i < 16; ++i) if (dst[i] != src[i]) ++e;
+        ok(e == 0, "patron de sprite: planos alternados");
+    } else {
+        puts_("  (sin puerto de VRAM: hace falta el monitor v3.10.0)\r\n");
+    }
+
     if (fallos) { hex(fallos); puts_(" pruebas fallan\r\n"); }
     else puts_("Todas las pruebas pasan.\r\n");
 

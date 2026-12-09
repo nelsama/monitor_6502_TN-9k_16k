@@ -31,6 +31,7 @@
         .export _vc_fade                := $BDD2
         .export _vc_fade_out            := $BDD5
         .export _vc_fade_in             := $BDD8
+        .export _vc_vram_step           := $BDDE
 ; Variables de la ROM en direcciones fijas (v3.9.0)
         .export _vc_frames              := $0770
         .export _vc_fade_level          := $0771
