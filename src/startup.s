@@ -64,7 +64,7 @@ _init:
 ; Deja el flag I a 1. Destruye A y X.
 ; ============================================
 .export irq_reset
-.import irq_rti, IRQ_VEC
+.import irq_rti, IRQ_VEC, vc2_reset
 irq_reset:
     sei
     lda #<irq_rti
@@ -98,7 +98,7 @@ irq_reset:
     tax
     cpx #241
     bne @spr
-    rts
+    jmp vc2_reset       ; estado de la IRQ y del fundido de la ROM (v3.9.0)
 
 ; ============================================
 ; Variables temporales en ZP

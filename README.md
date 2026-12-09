@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.8.0 - Tang Nano 9K
+# Monitor 6502 v3.9.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -17,7 +17,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
 - ✅ **ROM API**: 46 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
-- ✅ **Vídeo en ROM**: 58 funciones en `$BE40` (tiles, sprites, texto, paletas, scroll, colisiones)
+- ✅ **Vídeo en ROM**: todo el core de vídeo, 67 funciones en dos tablas (`$BE40` y `$BDC0`): tiles, sprites, texto, paletas, scroll, colisiones, IRQ de vídeo y fundido
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
 - ✅ **Ayuda contextual** por comando (`H cmd`)
@@ -197,7 +197,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.8.0 ---
+--- Monitor 6502 v3.9.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -300,7 +300,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.8.0 ---
+   --- Monitor 6502 v3.9.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -432,7 +432,7 @@ defecto apunta a un `RTI`.
 Al arrancar, tras un reset y **al volver de un programa** (`R`, `RUN`, autoboot), el
 monitor llama a `irq_reset`: hace `SEI`, deja el vector en su `RTI`, apaga las IRQ de
 vídeo (`$D81E` = 0), borra las pendientes (`$D820` = 3) y, desde la v3.6.1, deja el
-fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Desde la v3.7.0 también deja los bancos de PSRAM como tras el reset: ventana en el banco 8 y puntero del puerto a 0, y desde la v3.8.0 oculta los sprites 32-47 del core de 48 sprites (`Y = $FF` en la OAM y en la sombra), que un programa de 32 sprites no sabría apagar. Un programa que termina con
+fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Desde la v3.7.0 también deja los bancos de PSRAM como tras el reset: ventana en el banco 8 y puntero del puerto a 0, desde la v3.8.0 oculta los sprites 32-47 del core de 48 sprites (`Y = $FF` en la OAM y en la sombra), que un programa de 32 sprites no sabría apagar, y desde la v3.9.0 limpia el estado de la IRQ de vídeo y del fundido de la ROM (tabla `V2`). Un programa que termina con
 `RTS` no tiene que deshacer nada.
 
 La rutina debe guardar los registros que use y terminar con `RTI`. Si la IRQ es por
@@ -447,11 +447,13 @@ videocore-6502-cc65, `vc_irq_install()` lo hace todo (ver su `VIDEO-LIB.md`).
 |-------|--------|-------------|
 | `$0000-$00FF` | 256 bytes | Zero Page (`$02-$27` la usa el monitor; ver abajo) |
 | `$0100-$01FF` | 256 bytes | Stack del 6502 |
-| `$0200-$077D` | 1.4 KB | Variables del monitor y del FAT (hasta `$076D`) |
+| `$0200-$076F` | 1.4 KB | Variables del monitor y del FAT (hasta `$076D`) |
+| `$0770-$077D` | 14 bytes | Variables de vídeo de la ROM en direcciones fijas (v3.9.0): `$0770` frames, `$0771` fade_level |
 | `$077E-$077F` | 2 bytes | Vector de IRQ en RAM (v3.6.0) |
 | `$0780-$07FF` | 128 bytes | Stack de CC65 del monitor |
 | `$0800-$7FFF` | 30 KB | **RAM usuario** (para programas) |
 | `$8000-$BFFF` | 16 KB | ROM (este monitor) |
+| `$BDC0-$BE3F` | 128 bytes | — Segunda tabla de vídeo, `V2` (v3.9.0) |
 | `$BE40-$BEFF` | 192 bytes | — Tabla de vídeo (v2.8.0+) |
 | `$BF00-$BFA2` | 163 bytes | — Tabla de la ROM API y firma `ROMAPI` |
 | `$C000-$C0FF` | 256 bytes | Puertos I/O |
@@ -516,6 +518,7 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 |-------|-----------|:---------:|-------|
 | Sistema | `$BF00-$BF86` | 45 | `ROMAPI` en `$BF87` |
 | Vídeo (v2.8.0+) | `$BE40-$BEFF` | 58 (5 entradas libres) | `VC` en `$BE40` |
+| Vídeo 2 (v3.9.0+) | `$BDC0-$BE3F` | 9 (32 entradas libres) | `V2` en `$BDC0` |
 
 ### Funciones del sistema
 
@@ -710,6 +713,7 @@ entradas reservadas.
 | 2 | v3.3.0 | rutinas para el core de **8+8 paletas** y atributo de celda completo |
 | 3 | v3.4.0 | **512 tiles** en dos bancos y **256 patrones de sprite**: `vc_load_bg_pattern_bank` y `vc_load_tiles_bank` (`$BED9`, `$BEDC`) |
 | 4 | v3.5.0 | **tabla de scroll por línea** y **OAM sombra**: `vc_line_scroll_enable`, `vc_oam_dma`, `vc_line_scroll_fill`, `vc_line_scroll_set`, `vc_line_scroll_load` y `vc_oam_commit` (`$BEDF`-`$BEEE`) |
+| 5 | v3.9.0 | existe la **segunda tabla** `V2` en `$BDC0` (ver más abajo) |
 
 **Core con 8+8 paletas (tabla versión 2):**
 
@@ -880,6 +884,51 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BEEE` | `vc_oam_commit()` (v3.5.0) |
 | `$BEF1-$BEFF` | *reservadas (no hacen nada)* |
 
+### Segunda tabla de vídeo (`$BDC0`, v3.9.0)
+
+Las funciones de las últimas fases del core no entraban en la primera tabla
+(le quedan 5 entradas), así que van en una segunda, con firma `V2` y versión
+en `$BDC0-$BDC2`. La primera no cambia; su versión pasa a 5 para indicar que
+existe la segunda. **Comprobar `rom_vc_v2_present()` antes de usarlas**: en una
+ROM anterior esas direcciones son otro código y la llamada se cuelga.
+
+| Dirección | Función | Necesita en el core |
+|-----------|---------|---------------------|
+| `$BDC3` | `vc_irq_install()`: instala el manejador y activa la IRQ de VBLANK | IRQ de vídeo (Fase 23) |
+| `$BDC6` | `vc_irq_remove()`: apaga las IRQ de vídeo y deja el vector anterior | IRQ de vídeo |
+| `$BDC9` | `vc_wait_frame()` → frames pasados desde la llamada anterior | IRQ de vídeo |
+| `$BDCC` | `vc_irq_line(linea, rutina)`: rutina en ensamblador en la línea lógica (0 = apagar) | IRQ de vídeo |
+| `$BDCF` | `vc_spr_hit(n)` → != 0 si el sprite `n` (0-47) tocó a otro | colisión sprite↔sprite (32-47: 48 sprites) |
+| `$BDD2` | `vc_fade(valor)`: bits 3:0 nivel, bit 4 a blanco | fundido (Fase 24) |
+| `$BDD5` | `vc_fade_out(frames)`: hasta 15, un paso cada `frames` VBLANK | fundido |
+| `$BDD8` | `vc_fade_in(frames)`: hasta 0 | fundido |
+| `$BDDB` | `vc_oam_dma48(*oam)`: copia 240 bytes (48 sprites) a la sombra y pide la copia | 48 sprites (Fase 26) |
+| `$BDDE-$BE3D` | *reservadas (32, no hacen nada)* | |
+
+Variables de la ROM en **direcciones fijas**:
+
+| Dirección | Variable | Uso |
+|-----------|----------|-----|
+| `$0770` | `rom_vc_frames` | +1 en cada VBLANK con la IRQ instalada |
+| `$0771` | `rom_vc_fade_level` | último valor escrito con `vc_fade*` |
+| `$0772-$0777` | — | estado interno de la IRQ (no tocar) |
+
+- La IRQ usa el vector en RAM (`$077E`): si llega una IRQ que no es del vídeo
+  (timer, UART) sigue por el vector que había antes. La rutina de `vc_irq_line`
+  corre dentro de la IRQ (A, X e Y ya guardados): ensamblador, sin el runtime
+  de cc65, y termina con `RTS`.
+- `vc_oam_dma` (`$BEE2`) sigue copiando 160 bytes: los programas que ya la
+  usan le pasan arrays de 32 sprites.
+- Al volver de un programa, `irq_reset` también limpia el estado de la IRQ y
+  del fundido de esta tabla: un programa que sale con la IRQ instalada no deja
+  nada colgado.
+- Con `vcrom.lib`, las funciones de la librería `vc_irq_*`, `vc_wait_frame`,
+  `vc_spr_hit`, `vc_fade*`, `vc_frames` y `vc_fade_level` saltan a esta tabla
+  (comprobar `vc_rom_v2()`). `vc_oam_dma` copia 48 sprites con código propio del
+  puente y funciona con cualquier ROM.
+- Ejemplo: [examples/video_v2](examples/video_v2/) las comprueba todas por la
+  UART usando solo `romapi.h`.
+
 ---
 
 ## Estructura del Proyecto
@@ -891,6 +940,8 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 │   ├── romapi.s            # Tabla de la ROM API ($BF00)
 │   ├── video.s             # Rutinas de vídeo
 │   ├── vctable.s           # Tabla de vídeo ($BE40, generada)
+│   ├── video2.s            # Rutinas de la segunda tabla (IRQ, fundido, v3.9.0)
+│   ├── vctable2.s          # Segunda tabla de vídeo ($BDC0, generada)
 │   ├── sdcard.s            # Driver de la SD por SPI
 │   ├── fat.s               # Sistema de archivos FAT16/FAT32
 │   ├── xmodem.s            # Recepción XMODEM
@@ -921,6 +972,21 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.9.0 (2026-12-09)
+- **Feature**: Segunda tabla de vídeo `V2` en `$BDC0` (versión de la primera
+  tabla: 5) con todo lo que faltaba del core: IRQ de vídeo (`vc_irq_install`,
+  `vc_irq_remove`, `vc_wait_frame`, `vc_irq_line`), colisión sprite↔sprite de 48
+  sprites (`vc_spr_hit`), fundido (`vc_fade`, `vc_fade_out`, `vc_fade_in`) y
+  `vc_oam_dma48`. Variables fijas `rom_vc_frames` (`$0770`) y `rom_vc_fade_level`
+  (`$0771`). Ahora la ROM cubre todo el core de vídeo.
+- **Change**: `irq_reset` también limpia el estado de esa IRQ y del fundido.
+- **Change**: El puente `vcrom.lib` tiene las mismas funciones que la librería
+  (`vc_rom_v2()` comprueba la tabla); su `vc_oam_dma` copia 48 sprites.
+- **Change**: Variables del monitor hasta `$076F`; `$0770-$077D` para el vídeo.
+- **Probado** en el emulador y en la placa con `examples/video_v2` (solo
+  `romapi.h`, dos veces seguidas: sale con la IRQ de línea activa) y con
+  `irqmath` de videocore-6502-cc65 enlazado contra `vcrom.lib`.
 
 ### v3.8.0 (2026-12-08)
 - **Change**: `irq_reset` (arranque y vuelta de un programa) oculta los sprites 32-47

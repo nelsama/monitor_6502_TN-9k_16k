@@ -23,7 +23,7 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v3.8.0
+VERSION = v3.9.0
 
 # Partes de la version para monitor.s (VERSION = vMAJ.MIN.PATCH)
 VPARTS = $(subst ., ,$(patsubst v%,%,$(VERSION)))
@@ -143,11 +143,13 @@ ROMAPI_OBJ = $(BUILD_DIR)/romapi.o
 TIMER_OBJ = $(BUILD_DIR)/timer.o
 VIDEO_OBJ = $(BUILD_DIR)/video.o
 VCTABLE_OBJ = $(BUILD_DIR)/vctable.o
+VIDEO2_OBJ = $(BUILD_DIR)/video2.o
+VCTABLE2_OBJ = $(BUILD_DIR)/vctable2.o
 I2C_OBJ = $(BUILD_DIR)/i2c.o
 
 # El orden importa: el BSS de monitor.o y sdcard.o va delante del de fat.o,
 # y la tabla de archivos tiene que quedar en $0254 (monitor.s lo comprueba).
-OBJS = $(STARTUP_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(FAT_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ)
+OBJS = $(STARTUP_OBJ) $(UART_OBJ) $(MONITOR_OBJ) $(SPI_OBJ) $(SDCARD_OBJ) $(FAT_OBJ) $(XMODEM_OBJ) $(ROMAPI_OBJ) $(TIMER_OBJ) $(I2C_OBJ) $(VECTORS_OBJ) $(VIDEO_OBJ) $(VCTABLE_OBJ) $(VIDEO2_OBJ) $(VCTABLE2_OBJ)
 
 # ============================================
 # TARGET PRINCIPAL
@@ -221,6 +223,13 @@ $(VIDEO_OBJ): $(SRC_DIR)/video.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 $(VCTABLE_OBJ): $(SRC_DIR)/vctable.s | $(DIRSTAMP)
+	$(CA65) -t none -o $@ $<
+
+# Segunda tabla de video ("V2", v3.9.0): IRQ de video, fundido, colision
+$(VIDEO2_OBJ): $(SRC_DIR)/video2.s | $(DIRSTAMP)
+	$(CA65) -t none -o $@ $<
+
+$(VCTABLE2_OBJ): $(SRC_DIR)/vctable2.s | $(DIRSTAMP)
 	$(CA65) -t none -o $@ $<
 
 # Timer (assembler) - Usar versión minimal para ahorrar espacio

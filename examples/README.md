@@ -9,6 +9,7 @@ Colección de programas de ejemplo para ejecutar en el Monitor 6502.
 | [adventure/](adventure/) | Juego de aventura de texto con SID y LEDs | ASM | $0800 |
 | [leds/](leds/) | Efecto Knight Rider con LEDs (plantilla base) | ASM | $0800 |
 | [leds_c/](leds_c/) | Efectos LED con ROM API (temporizador, UART) | C | $0800 |
+| [video_v2/](video_v2/) | Prueba de la segunda tabla de vídeo (IRQ, fundido, colisión de 48 sprites) solo con `romapi.h` | C | $0800 |
 | [sid/](sid/) | Demo polifónico del chip SID con 3 voces | ASM | $0800 |
 | [trivia/](trivia/) | Juego de preguntas y respuestas | ASM | $0800 |
 

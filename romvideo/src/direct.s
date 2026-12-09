@@ -23,5 +23,14 @@
         .export _vc_set_bgcolor         := $BE7F
         .export _vc_sprite_disable      := $BE82
         .export _vc_line_scroll_enable  := $BEDF
-        .export _vc_oam_dma             := $BEE2
         .export _vc_oam_commit          := $BEEE
+        .export _vc_irq_install         := $BDC3
+        .export _vc_irq_remove          := $BDC6
+        .export _vc_wait_frame          := $BDC9
+        .export _vc_spr_hit             := $BDCF
+        .export _vc_fade                := $BDD2
+        .export _vc_fade_out            := $BDD5
+        .export _vc_fade_in             := $BDD8
+; Variables de la ROM en direcciones fijas (v3.9.0)
+        .export _vc_frames              := $0770
+        .export _vc_fade_level          := $0771

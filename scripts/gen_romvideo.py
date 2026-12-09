@@ -3,6 +3,7 @@
 Uso: python scripts/gen_romvideo.py   (desde la raiz del proyecto)
 
   src/vctable.s        tabla fija en $BE40 (63 entradas)
+  src/vctable2.s       segunda tabla "V2" fija en $BDC0 (41 entradas, v3.9.0)
   include/romapi.h     direcciones y macros rom_vc_* (entre las marcas VIDEO)
   romvideo/src/*.s     puente: mismas funciones que videocore-6502-cc65
 
@@ -16,8 +17,25 @@ BASE = 0xBE40
 SLOTS = 63
 # Version de la tabla ($BE42): 1 = monitor v2.8.0+; 2 = v3.3.0+ (8+8 paletas);
 # 3 = v3.4.0+ (512 tiles en 2 bancos y 256 patrones de sprite); 4 = v3.5.0+
-# (tabla de scroll por linea, OAM sombra y 16 sprites por linea)
-VC_VERSION = 4
+# (tabla de scroll por linea, OAM sombra y 16 sprites por linea); 5 = v3.9.0+
+# (existe la segunda tabla "V2" en $BDC0)
+VC_VERSION = 5
+
+# Segunda tabla (v3.9.0): IRQ de video, fundido, colision sprite<->sprite de 48
+# sprites y OAM DMA de 240 bytes. Mismas reglas: no reordenar ni borrar.
+BASE2 = 0xBDC0
+SLOTS2 = 41
+V2_VERSION = 1
+FUNCS2 = [
+    ("irq_install", 0), ("irq_remove", 0), ("wait_frame", 0), ("irq_line", 1),
+    ("spr_hit", 0), ("fade", 0), ("fade_out", 0), ("fade_in", 0),
+    ("oam_dma48", 0),
+]
+# Variables de la ROM en direcciones fijas (segmento VCBSS de video2.s)
+VARS = [("frames", 0x0770, "volatile uint8_t"), ("fade_level", 0x0771, "uint8_t")]
+# Funciones que el puente implementa por su cuenta en vez de saltar a la ROM
+# (vc_oam_dma de la libreria copia 48 sprites; el de la tabla 1 copia 32)
+PUENTE_PROPIO = {"oam_dma"}
 
 # (funcion, bytes que el llamante deja en la pila cc65; el ultimo parametro va en A/X)
 FUNCS = [
@@ -77,6 +95,11 @@ SIGS = {
     "line_scroll_fill": ("", "b:eje w:valor"),
     "line_scroll_set": ("", "b:eje b:linea w:valor"),
     "line_scroll_load": ("", "b:eje b:primera b:cuantas p:valores"),
+    # tabla V2
+    "wait_frame": ("b", ""), "irq_line": ("", "b:linea p:rutina"),
+    "spr_hit": ("b", "b:n"), "fade": ("", "b:valor"),
+    "fade_out": ("", "b:frames"), "fade_in": ("", "b:frames"),
+    "oam_dma48": ("", "p:oam"),
 }
 CTYPE = {"b": "uint8_t", "w": "uint16_t", "p": "uint16_t", "": "void"}
 INI = "/* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */"
@@ -113,7 +136,9 @@ def header():
  * (rom_vc_load_bg_pattern_bank, rom_vc_load_tiles_bank) y 256 patrones de
  * sprite; 4 = v3.5.0+, con la tabla de scroll por linea
  * (rom_vc_line_scroll_enable/set/load/fill) y la OAM sombra
- * (rom_vc_oam_dma, rom_vc_oam_commit). Comprobar rom_vc_version() >= 3 (o >= 4) antes de usar
+ * (rom_vc_oam_dma, rom_vc_oam_commit); 5 = v3.9.0+, con la segunda tabla
+ * "V2" (ver al final: IRQ de video, fundido, spr_hit, oam_dma48).
+ * Comprobar rom_vc_version() >= 3 (o >= 4) antes de usar
  * las funciones de esa version: en una ROM anterior su entrada no hace nada.
  * Las de la version 4 necesitan ademas el core de video con tabla por linea y
  * OAM sombra: en uno anterior escriben registros que no existen. */
@@ -134,7 +159,40 @@ typedef struct {
     for i, (n, k) in enumerate(FUNCS):
         h += "#define ROMAPI_VC_%s0x%04X\n" % (n.upper().ljust(21), addr(i))
     h += "\n/* --- Llamadas --- */\n"
-    for n, k in FUNCS:
+    h += macros(FUNCS)
+    h += v2_header()
+    return h + FIN
+
+
+def v2_header():
+    h = """
+/* ---------------------------------------------------------------------------
+ * Segunda tabla de video ("V2", monitor v3.9.0, version de la tabla $BE42 = 5)
+ * IRQ de video, fundido, colision sprite<->sprite de 48 sprites y OAM DMA de
+ * 240 bytes. Comprobar rom_vc_v2_present() antes de usarlas: en una ROM
+ * anterior esas direcciones son codigo del monitor y la llamada se cuelga.
+ * La IRQ necesita el core con IRQ de video, el fundido el core con fundido y
+ * spr_hit de los sprites 32-47 / oam_dma48 el core de 48 sprites.
+ * ------------------------------------------------------------------------- */
+#define ROMAPI_VC2_BASE         0x%04X    /* firma "V2" + version */
+#define rom_vc_v2_present() \\
+    (*(const uint8_t*)0x%04X == 0x56 && *(const uint8_t*)0x%04X == 0x32 && \\
+     *(const uint8_t*)0x%04X != 0)
+
+/* Variables de la ROM (direcciones fijas) */
+""" % (BASE2, BASE2, BASE2 + 1, BASE2 + 2)
+    for n, a, t in VARS:
+        h += "#define rom_vc_%s (*(%s*)0x%04X)\n" % (n.ljust(18), t, a)
+    h += "\n"
+    for i, (n, k) in enumerate(FUNCS2):
+        h += "#define ROMAPI_VC_%s0x%04X\n" % (n.upper().ljust(21), addr2(i))
+    h += "\n"
+    return h + macros(FUNCS2)
+
+
+def macros(funcs):
+    h = ""
+    for n, k in funcs:
         ret, par = SIGS.get(n, ("", ""))
         par = [x.split(":") for x in par.split()]
         assert sum(1 if t == "b" else 2 for t, _ in par[:-1]) == k, n
@@ -149,7 +207,7 @@ typedef struct {
             CTYPE[ret], CTYPE[last[0]] if last else "void", n.upper(),
             "(%s)(%s)" % (CTYPE[last[0]], last[1]) if last else "")
         h += "    (" + "".join(sets) + call + ")\n"
-    return h + FIN
+    return h
 
 
 def update_romapi():
@@ -169,44 +227,63 @@ def addr(i):
     return BASE + 3 + 3 * i
 
 
+def addr2(i):
+    return BASE2 + 3 + 3 * i
+
+
+def tabla(seg, base, slots, firma, version, funcs, dir_):
+    aviso = "; GENERADO por scripts/gen_romvideo.py: no editar a mano\n"
+    t = aviso + "; Tabla de saltos de video, fija en $%04X (firma \"%s\" + version)\n" % (base, firma)
+    t += '.segment "%s"\n        .byte "%s", %d\n' % (seg, firma, version)
+    for i, (n, k) in enumerate(funcs):
+        t += "        .import _vc_%s\n        jmp _vc_%s%s; $%04X\n" % (
+            n, n, " " * (24 - len(n)), dir_(i))
+    t += "; entradas reservadas: no hacen nada\n"
+    t += "        .repeat %d\n        jmp %s\n        .endrepeat\n" % (
+        slots - len(funcs), "reserved" if seg == "VCTAB" else "reserved2")
+    t += '.segment "CODE"\n%s:\n        rts\n' % ("reserved" if seg == "VCTAB" else "reserved2")
+    return t
+
+
 def write(path, text):
     with open(path, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
 
 
 def main():
-    if len(FUNCS) > SLOTS:
+    if len(FUNCS) > SLOTS or len(FUNCS2) > SLOTS2:
         sys.exit("demasiadas funciones para la tabla")
     aviso = "; GENERADO por scripts/gen_romvideo.py: no editar a mano\n"
-
-    t = aviso + "; Tabla de saltos de video, fija en $%04X (firma \"VC\" + version)\n" % BASE
-    t += '.segment "VCTAB"\n        .byte "VC", %d\n' % VC_VERSION
-    for i, (n, k) in enumerate(FUNCS):
-        t += "        .import _vc_%s\n        jmp _vc_%s%s; $%04X\n" % (
-            n, n, " " * (24 - len(n)), addr(i))
-    t += "; entradas reservadas: no hacen nada\n"
-    t += "        .repeat %d\n        jmp reserved\n        .endrepeat\n" % (SLOTS - len(FUNCS))
-    t += '.segment "CODE"\nreserved:\n        rts\n'
-    write("src/vctable.s", t)
+    write("src/vctable.s", tabla("VCTAB", BASE, SLOTS, "VC", VC_VERSION, FUNCS, addr))
+    write("src/vctable2.s", tabla("VCTAB2", BASE2, SLOTS2, "V2", V2_VERSION, FUNCS2, addr2))
 
     update_romapi()
 
     out = "romvideo/src"
     os.makedirs(out, exist_ok=True)
+    todas = [(n, k, addr(i)) for i, (n, k) in enumerate(FUNCS)] + \
+            [(n, k, addr2(i)) for i, (n, k) in enumerate(FUNCS2)]
+    # el puente expone los nombres de la libreria: oam_dma48 es interno de la ROM
+    todas = [(n, k, a) for n, k, a in todas if n not in PUENTE_PROPIO and n != "oam_dma48"]
     t = aviso + "; Sin parametros en la pila: la llamada va directa a la ROM (0 bytes)\n"
-    for i, (n, k) in enumerate(FUNCS):
+    for n, k, a in todas:
         if k == 0:
-            t += "        .export _vc_%s%s:= $%04X\n" % (n, " " * (20 - len(n)), addr(i))
+            t += "        .export _vc_%s%s:= $%04X\n" % (n, " " * (20 - len(n)), a)
+    t += "; Variables de la ROM en direcciones fijas (v3.9.0)\n"
+    for n, a, _ in VARS:
+        t += "        .export _vc_%s%s:= $%04X\n" % (n, " " * (20 - len(n)), a)
     write(out + "/direct.s", t)
-    for i, (n, k) in enumerate(FUNCS):
+    for n, k, a in todas:
         if k:
             write(out + "/%s.s" % n, aviso +
                   "        .import vc_args\n        .export _vc_%s\n"
                   '        .segment "CODE"\n_vc_%s:\n'
                   "        ldy #%d\n        jsr vc_args\n        jmp $%04X\n"
-                  % (n, n, k - 1, addr(i)))
-    print("%d funciones, $%04X-$%04X, %d libres"
+                  % (n, n, k - 1, a))
+    print("tabla 1: %d funciones, $%04X-$%04X, %d libres"
           % (len(FUNCS), BASE, BASE + 2 + 3 * SLOTS, SLOTS - len(FUNCS)))
+    print("tabla 2: %d funciones, $%04X-$%04X, %d libres"
+          % (len(FUNCS2), BASE2, BASE2 + 2 + 3 * SLOTS2, SLOTS2 - len(FUNCS2)))
 
 
 if __name__ == "__main__":
