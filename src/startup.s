@@ -57,10 +57,11 @@ _init:
 
 ; ============================================
 ; irq_reset: vector de IRQ por defecto (RTI), IRQ de video apagada y sin
-; pendientes, fundido de video en 0 (imagen normal; v3.6.1) y bancos de PSRAM
-; como tras el reset (v3.7.0). La usan el
-; arranque y _mon_execute al volver de un programa.
-; Deja el flag I a 1. Destruye A.
+; pendientes, fundido de video en 0 (imagen normal; v3.6.1), bancos de PSRAM
+; como tras el reset (v3.7.0) y sprites 32-47 ocultos en la OAM y en la
+; sombra (v3.8.0, core de 48 sprites: un programa de 32 sprites no sabe
+; apagarlos). La usan el arranque y _mon_execute al volver de un programa.
+; Deja el flag I a 1. Destruye A y X.
 ; ============================================
 .export irq_reset
 .import irq_rti, IRQ_VEC
@@ -81,6 +82,22 @@ irq_reset:
     sta $D820           ; IRQ_STAT: acuse de VBLANK y linea
     lda #8
     sta $C060
+    ; sprites 32-47: Y = $FF por el puerto (direcciones 161, 166 ... 236) y
+    ; en la sombra ($D9A1 ...). Con el core de 32 sprites no hace nada.
+    lda #$C0
+    sta $D801           ; VID_ADDR_HI: area OAM
+    ldx #161
+@spr:
+    stx $D800           ; VID_ADDR_LO
+    lda #$FF
+    sta $D802           ; VID_DATA
+    sta $D900,x         ; sombra
+    txa
+    clc
+    adc #5
+    tax
+    cpx #241
+    bne @spr
     rts
 
 ; ============================================

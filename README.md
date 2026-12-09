@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.7.0 - Tang Nano 9K
+# Monitor 6502 v3.8.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -197,7 +197,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.7.0 ---
+--- Monitor 6502 v3.8.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -300,7 +300,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.7.0 ---
+   --- Monitor 6502 v3.8.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -432,7 +432,7 @@ defecto apunta a un `RTI`.
 Al arrancar, tras un reset y **al volver de un programa** (`R`, `RUN`, autoboot), el
 monitor llama a `irq_reset`: hace `SEI`, deja el vector en su `RTI`, apaga las IRQ de
 vídeo (`$D81E` = 0), borra las pendientes (`$D820` = 3) y, desde la v3.6.1, deja el
-fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Desde la v3.7.0 también deja los bancos de PSRAM como tras el reset: ventana en el banco 8 y puntero del puerto a 0. Un programa que termina con
+fundido de vídeo en 0 (`$D825`), por si el programa terminó con la pantalla en negro. Desde la v3.7.0 también deja los bancos de PSRAM como tras el reset: ventana en el banco 8 y puntero del puerto a 0, y desde la v3.8.0 oculta los sprites 32-47 del core de 48 sprites (`Y = $FF` en la OAM y en la sombra), que un programa de 32 sprites no sabría apagar. Un programa que termina con
 `RTS` no tiene que deshacer nada.
 
 La rutina debe guardar los registros que use y terminar con `RTI`. Si la IRQ es por
@@ -830,7 +830,7 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 | `$BE58` | `vc_clear_attr()` |
 | `$BE5B` | `vc_clear_bg_patterns()`: borra los dos bancos (512 tiles; 256 hasta la v3.3.0) |
 | `$BE5E` | `vc_clear_spr_patterns()`: borra los 256 patrones de sprite (128 hasta la v3.3.0) |
-| `$BE61` | `vc_clear_oam()` |
+| `$BE61` | `vc_clear_oam()` (los 48 sprites desde la v3.8.0) |
 | `$BE64` | `vc_solid_hit()` |
 | `$BE67` | `vc_set_font_color(color)` |
 | `$BE6A` | `vc_fill_tilemap(tile)` |
@@ -921,6 +921,16 @@ Los parámetros y su significado son los de `video.h` (`videocore-6502-cc65`).
 ---
 
 ## Historial de Versiones
+
+### v3.8.0 (2026-12-08)
+- **Change**: `irq_reset` (arranque y vuelta de un programa) oculta los sprites 32-47
+  del core de 48 sprites (fpga-6502-16k, Fase 26): `Y = $FF` por el puerto de la OAM
+  y en la sombra (`$D9A1`, `$D9A6` ... `$D9EC`). Así un programa de 32 sprites que se
+  ejecute después de uno de 48 no los hereda. Con el core de 32 sprites no hace nada.
+- **Change**: `vc_clear_oam` (`$BE61`) apaga los 48 sprites. `vc_oam_dma` (`$BEE2`)
+  sigue copiando 160 bytes: los programas que la llaman pasan un array de 32.
+- **Probado** en el emulador: un programa deja visible el sprite 40 y vuelve con `RTS`;
+  con la v3.7.0 sigue en pantalla y con la v3.8.0 queda oculto en la OAM y en la sombra.
 
 ### v3.7.0 (2026-12-06)
 - **Feature**: ROM API `ps_load` (`$BFA0`, versión de la tabla `$33`): copia un archivo

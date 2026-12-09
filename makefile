@@ -23,7 +23,7 @@ SCRIPTS_DIR = scripts
 # ============================================
 # VERSIÓN
 # ============================================
-VERSION = v3.7.0
+VERSION = v3.8.0
 
 # Partes de la version para monitor.s (VERSION = vMAJ.MIN.PATCH)
 VPARTS = $(subst ., ,$(patsubst v%,%,$(VERSION)))

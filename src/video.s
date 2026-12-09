@@ -351,7 +351,8 @@ _vc_clear_bg_patterns:
         ldy #8
         jmp vc_fill
 
-; void vc_clear_oam(void)   Y = 248 y COLL = 0 en los 32 sprites
+; void vc_clear_oam(void)   Y = 248 y COLL = 0 en los 48 sprites (v3.8.0;
+;   con el core de 32 sprites las direcciones 160-239 no hacen nada)
         .export _vc_clear_oam
 _vc_clear_oam:
         lda #AREA_OAM
@@ -368,7 +369,7 @@ _vc_clear_oam:
         lda #0
         sta VID_DATA
         inx
-        cpx #160
+        cpx #240
         bne @loop
         rts
 
@@ -1089,6 +1090,8 @@ _vc_line_scroll_load:
 ; void vc_oam_dma(const vc_sprite_t *oam)   A/X = oam
 ;   Copia los 160 bytes (32 sprites x 5 campos) a la OAM sombra ($D900) y pide
 ;   la copia a la OAM, que el hardware hace al empezar el proximo VBLANK.
+;   Sigue en 160 con el core de 48 sprites: los programas que la llaman pasan
+;   un array de 32 (los sprites 32-47 se escriben en $D9A0-$D9EF).
 ; void vc_oam_commit(void)
 ;   Solo pide la copia (para quien escribe la sombra directamente).
         .export _vc_oam_dma, _vc_oam_commit
