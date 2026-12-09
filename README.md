@@ -460,7 +460,7 @@ videocore-6502-cc65, `vc_irq_install()` lo hace todo (ver su `VIDEO-LIB.md`).
 | `$C060-$C06F` | 16 bytes | Bancos de PSRAM (core con Fase 25) |
 | `$D800-$D825` | 38 bytes | Vídeo |
 | `$E000-$EFFF` | 4 KB | Ventana a la PSRAM de 4 MB (core con Fase 25) |
-| `$D900-$D99F` | 160 bytes | OAM sombra del vídeo |
+| `$D900-$D9EF` | 240 bytes | OAM sombra del vídeo (48 sprites) |
 
 **RAM libre para programas:** `$0800-$7FFF` (30 KB seguidos). Requiere el hardware
 de 32 KB.
@@ -753,8 +753,8 @@ entradas reservadas.
   cada una de las 240 líneas. `vc_line_scroll_enable(ejes)` la activa (`VC_LS_X` = 1,
   `VC_LS_Y` = 2, se combinan; 0 = apagada); `vc_line_scroll_set`, `_load` y `_fill`
   escriben las entradas (`eje` = `VC_LS_X` o `VC_LS_Y`).
-- **OAM sombra** (`$D900`-`$D99F`, lectura y escritura, y `$D81D`): una copia de los 32
-  sprites (160 bytes, formato `vc_sprite_t`) que el hardware pasa entera a la OAM
+- **OAM sombra** (`$D900`-`$D9EF`, lectura y escritura, y `$D81D`): una copia de los 48
+  sprites (240 bytes, formato `vc_sprite_t`; 32 y 160 con el core anterior) que el hardware pasa a la OAM
   al empezar el próximo VBLANK cuando se escribe `$D81D`. El cambio es atómico (sin
   sprites a medias) y el CPU no se para. `vc_oam_dma(*oam)` copia un array de RAM a
   la sombra y pide la copia (~0,7 ms, en cualquier momento del frame);
