@@ -46,6 +46,11 @@ static void ok(uint8_t cond, const char *txt) {
 
 static void frames(uint8_t n) { while (n--) rom_vc_wait_frame(); }
 
+/* sin la IRQ instalada (despues de irq_remove): esperar por STATUS */
+static void vblanks(uint8_t n) {
+    while (n--) { rom_vc_wait_vblank_end(); rom_vc_wait_vblank(); }
+}
+
 int main(void) {
     uint8_t i, f0, h0;
     uint16_t vec;
@@ -132,6 +137,31 @@ int main(void) {
         ok(e == 0, "patron de sprite: planos alternados");
     } else {
         puts_("  (sin puerto de VRAM: hace falta el monitor v3.10.0)\r\n");
+    }
+
+    /* 8. franjas en la tabla de scroll por linea (V2 version 3, core Fase 28).
+     *    La colision usa el scroll de la linea 239: el sprite 2 en (40,40)
+     *    solo toca la celda solida (10,5) si la tabla X vale 36 ahi. */
+    if (rom_vc_v2_version() >= 3) {
+        static const uint8_t lleno[8] = {0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF,0xFF};
+        uint8_t h1, h2;
+        for (i = 0; i < 48; ++i) { oam[i].x_lo = 0; oam[i].y = 248; oam[i].coll = 0; }
+        oam[2].x_lo = 40; oam[2].y = 40; oam[2].coll = 0x24;
+        rom_vc_oam_dma48(oam);
+        rom_vc_load_bg_pattern(1, lleno, lleno);
+        rom_vc_put_cell(10, 5, 1);
+        rom_vc_set_cell_attr(10, 5, 0, 0x10);
+        rom_vc_line_scroll_enable(1);
+        rom_vc_line_scroll_run(1, 0, 240, 36);
+        vblanks(3);
+        h1 = rom_vc_solid_hit();
+        rom_vc_line_scroll_run(1, 0, 240, 0);
+        vblanks(3);
+        h2 = rom_vc_solid_hit();
+        rom_vc_line_scroll_enable(0);
+        ok(h1 && !h2, "line_scroll_run: franja de 240 lineas");
+    } else {
+        puts_("  (sin line_scroll_run: hace falta el monitor v3.11.0)\r\n");
     }
 
     if (fallos) { hex(fallos); puts_(" pruebas fallan\r\n"); }

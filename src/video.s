@@ -1041,6 +1041,26 @@ _vc_line_scroll_set:
         jsr ls_sel
         jmp ls_put
 
+; void vc_line_scroll_run(uint8_t eje, uint8_t primera, uint8_t cuantas,
+;                         uint16_t valor)   (v3.11.0, core Fase 28)
+;   El mismo valor en 'cuantas' lineas seguidas (0 = 256, sin pasar de la 255)
+;   con UNA escritura: LS_COUNT ($D828) y deja LS_COUNT = 1 al salir.
+;   A/X = valor, $F0 = cuantas, $F1 = primera, $F2 = eje
+        .export _vc_line_scroll_run
+_vc_line_scroll_run:
+        sta ptr1
+        stx ptr1+1
+        lda $F0
+        sta VID_BASE + $28      ; LS_COUNT
+        lda $F1
+        sta VID_LS_LINE
+        lda $F2
+        jsr ls_sel
+        jsr ls_put
+        lda #1
+        sta VID_BASE + $28      ; LS_COUNT = 1, como lo esperan las demas
+        rts
+
 ; void vc_line_scroll_fill(uint8_t eje, uint16_t valor)   las 256 entradas
 ;   A/X = valor, $F0 = eje
         .export _vc_line_scroll_fill

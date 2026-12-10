@@ -1,5 +1,5 @@
 
-# Monitor 6502 v3.10.0 - Tang Nano 9K
+# Monitor 6502 v3.11.0 - Tang Nano 9K
 
 🚀 **Monitor/Debugger interactivo** para CPU 6502 sobre FPGA Tang Nano 9K via UART con soporte de **SD Card**, **XMODEM**, **SPI**, **I2C** y **vídeo**.
 
@@ -17,7 +17,7 @@ Permite programar, depurar y ejecutar código en tiempo real a través de una in
 - ✅ **SD Card FAT16/FAT32**: guardar, cargar, listar, eliminar archivos (la SD se lee y escribe también en el PC)
 - ✅ **XMODEM**: transferencia de archivos desde PC
 - ✅ **ROM API**: 46 funciones en `$BF00` (SD Card, archivos FAT, UART, Timer, SPI, I2C, XMODEM)
-- ✅ **Vídeo en ROM**: todo el core de vídeo, 71 funciones en dos tablas (`$BE40` y `$BDC0`): tiles, sprites, texto, paletas, scroll, colisiones, IRQ de vídeo, fundido y lectura de la VRAM
+- ✅ **Vídeo en ROM**: todo el core de vídeo, 72 funciones en dos tablas (`$BE40` y `$BDC0`): tiles, sprites, texto, paletas, scroll, colisiones, IRQ de vídeo, fundido, lectura de la VRAM y franjas en la tabla de scroll
 - ✅ **SPI** en ROM API: init, select, deselect, transfer, send, receive, busy
 - ✅ **I2C** en ROM API: init, start, stop, write_byte, read_byte, write, read
 - ✅ **Ayuda contextual** por comando (`H cmd`)
@@ -197,7 +197,7 @@ sin recompilar.
   Desde la v3.2.3 el monitor repite el primer comando hasta 10 veces.
 
 ```
---- Monitor 6502 v3.10.0 ---
+--- Monitor 6502 v3.11.0 ---
 H=ayuda, SD=SD Card, Q=reset
 
 Inicializando SD Card...
@@ -300,7 +300,7 @@ Si existe un archivo `BOOT.INI` (mayúsculas o minúsculas) en la SD, el monitor
 2. Copia el programa (`BASIC.BIN`) también en la SD
 3. Al encender la FPGA, el monitor hará todo automáticamente:
    ```
-   --- Monitor 6502 v3.10.0 ---
+   --- Monitor 6502 v3.11.0 ---
    H=ayuda, SD=SD Card, Q=reset
    Inicializando SD Card...
      SD OK, tipo: SD
@@ -518,7 +518,7 @@ La ROM incluye una **API** para que programas externos usen las funciones del si
 |-------|-----------|:---------:|-------|
 | Sistema | `$BF00-$BF86` | 45 | `ROMAPI` en `$BF87` |
 | Vídeo (v2.8.0+) | `$BE40-$BEFF` | 58 (5 entradas libres) | `VC` en `$BE40` |
-| Vídeo 2 (v3.9.0+) | `$BDC0-$BE3F` | 13 (28 entradas libres) | `V2` en `$BDC0` |
+| Vídeo 2 (v3.9.0+) | `$BDC0-$BE3F` | 14 (27 entradas libres) | `V2` en `$BDC0` |
 
 ### Funciones del sistema
 
@@ -907,10 +907,11 @@ ROM anterior esas direcciones son otro código y la llamada se cuelga.
 | `$BDE1` | `vc_read(area, addr)` → byte de la VRAM (`$D802`) | puerto de VRAM |
 | `$BDE4` | `vc_write_n(area, addr, *src, n)`: `n` bytes seguidos por `$D82F` (0 = 256) | puerto de VRAM |
 | `$BDE7` | `vc_read_n(area, addr, *dst, n)`: `n` bytes seguidos por `$D82F` | puerto de VRAM |
-| `$BDEA-$BE3D` | *reservadas (28, no hacen nada)* | |
+| `$BDEA` | `vc_line_scroll_run(eje, primera, cuantas, valor)`: una franja de la tabla de scroll por línea con una escritura (`LS_COUNT`); deja `LS_COUNT` en 1 | franjas (Fase 28) |
+| `$BDED-$BE3D` | *reservadas (27, no hacen nada)* | |
 
-Versión de la tabla `V2` (`$BDC2`, `rom_vc_v2_version()`): 1 = v3.9.0; **2 = v3.10.0**,
-con las cuatro funciones del puerto de VRAM. `area` es el valor de `$D801` sin la
+Versión de la tabla `V2` (`$BDC2`, `rom_vc_v2_version()`): 1 = v3.9.0; 2 = v3.10.0,
+con las cuatro funciones del puerto de VRAM; **3 = v3.11.0**, con `vc_line_scroll_run`. `area` es el valor de `$D801` sin la
 dirección: `$00` tilemap, `$40` atributos, `$80`/`$90` patrones de fondo (banco 0/1),
 `$C8` patrones de sprite. En los patrones, los bloques van con los planos alternados
 (plano 0, plano 1, fila siguiente).
@@ -982,6 +983,13 @@ Variables de la ROM en **direcciones fijas**:
 ---
 
 ## Historial de Versiones
+
+### v3.11.0 (2026-12-09)
+- **Feature**: `vc_line_scroll_run(eje, primera, cuantas, valor)` en la tabla `V2`
+  (`$BDEA`, versión 3): una franja de la tabla de scroll por línea con una escritura,
+  usando `LS_COUNT` (`$D828`) del core fpga-6502-16k Fase 28. Deja `LS_COUNT` en 1.
+- **Probado** en el emulador y en la placa con `examples/video_v2` y con
+  `examples/lsrun` de videocore-6502-cc65.
 
 ### v3.10.0 (2026-12-09)
 - **Feature**: Puerto de VRAM con lectura (core fpga-6502-16k Fase 27) en la tabla `V2`

@@ -1,7 +1,7 @@
 ; GENERADO por scripts/gen_romvideo.py: no editar a mano
 ; Tabla de saltos de video, fija en $BDC0 (firma "V2" + version)
 .segment "VCTAB2"
-        .byte "V2", 2
+        .byte "V2", 3
         .import _vc_irq_install
         jmp _vc_irq_install             ; $BDC3
         .import _vc_irq_remove
@@ -28,8 +28,10 @@
         jmp _vc_write_n                 ; $BDE4
         .import _vc_read_n
         jmp _vc_read_n                  ; $BDE7
+        .import _vc_line_scroll_run
+        jmp _vc_line_scroll_run         ; $BDEA
 ; entradas reservadas: no hacen nada
-        .repeat 28
+        .repeat 27
         jmp reserved2
         .endrepeat
 .segment "CODE"

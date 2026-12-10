@@ -18,6 +18,7 @@ Cargar en `$0800` y ejecutar con `R 0800`. Necesita el monitor v3.9.0 y el core 
 | Colisión de 48 sprites | `rom_vc_oam_dma48` con los sprites 0 y 40 encimados, `rom_vc_spr_hit` |
 | Fundido | `rom_vc_fade_out`, `rom_vc_fade_in`, `rom_vc_fade` y `rom_vc_fade_level` |
 | Quitar la IRQ | `rom_vc_irq_remove` restaura el vector |
+| Franjas (v3.11.0, core Fase 28) | `rom_vc_line_scroll_run`: 240 líneas = 36 hacen que el sprite toque la celda sólida (la colisión usa la línea 239); = 0, no |
 | Puerto de VRAM (v3.10.0, core Fase 27) | `rom_vc_write_n` / `rom_vc_read_n` (fila del tilemap y patrón de sprite con planos alternados), `rom_vc_read`, `rom_vc_vram_step(64)` (columna) |
 
 Al final vuelve al monitor **con la IRQ de línea activa a propósito**: el monitor
@@ -41,5 +42,6 @@ Prueba de la tabla de video V2 de la ROM
   OK    read: una celda
   OK    vram_step(64): columna
   OK    patron de sprite: planos alternados
+  OK    line_scroll_run: franja de 240 lineas
 Todas las pruebas pasan.
 ```

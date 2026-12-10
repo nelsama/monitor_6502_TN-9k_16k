@@ -26,14 +26,16 @@ VC_VERSION = 5
 BASE2 = 0xBDC0
 SLOTS2 = 41
 # Version de la tabla V2 ($BDC2): 1 = v3.9.0; 2 = v3.10.0 (puerto de VRAM:
-# vram_step, read, write_n, read_n)
-V2_VERSION = 2
+# vram_step, read, write_n, read_n); 3 = v3.11.0 (line_scroll_run)
+V2_VERSION = 3
 FUNCS2 = [
     ("irq_install", 0), ("irq_remove", 0), ("wait_frame", 0), ("irq_line", 1),
     ("spr_hit", 0), ("fade", 0), ("fade_out", 0), ("fade_in", 0),
     ("oam_dma48", 0),
     # monitor v3.10.0: puerto de VRAM con lectura (core Fase 27)
     ("vram_step", 0), ("read", 1), ("write_n", 5), ("read_n", 5),
+    # monitor v3.11.0: repeticion en la tabla de scroll por linea (Fase 28)
+    ("line_scroll_run", 3),
 ]
 # Variables de la ROM en direcciones fijas (segmento VCBSS de video2.s)
 VARS = [("frames", 0x0770, "volatile uint8_t"), ("fade_level", 0x0771, "uint8_t")]
@@ -107,6 +109,7 @@ SIGS = {
     "vram_step": ("", "b:paso"), "read": ("b", "b:area w:addr"),
     "write_n": ("", "b:area w:addr p:src b:n"),
     "read_n": ("", "b:area w:addr p:dst b:n"),
+    "line_scroll_run": ("", "b:eje b:primera b:cuantas w:valor"),
 }
 CTYPE = {"b": "uint8_t", "w": "uint16_t", "p": "uint16_t", "": "void"}
 INI = "/* VIDEO-INICIO: generado por scripts/gen_romvideo.py, no editar a mano */"
@@ -186,7 +189,8 @@ def v2_header():
     (*(const uint8_t*)0x%04X == 0x56 && *(const uint8_t*)0x%04X == 0x32 && \\
      *(const uint8_t*)0x%04X != 0)
 /* Version de la tabla V2: 1 = v3.9.0; 2 = v3.10.0, con el puerto de VRAM
- * (rom_vc_vram_step/read/write_n/read_n; necesitan el core de la Fase 27) */
+ * (rom_vc_vram_step/read/write_n/read_n; necesitan el core de la Fase 27);
+ * 3 = v3.11.0, con rom_vc_line_scroll_run (core de la Fase 28) */
 #define rom_vc_v2_version() (*(const uint8_t*)0x%04X)
 
 /* Variables de la ROM (direcciones fijas) */
